@@ -13,6 +13,7 @@ import {
 import { cn } from "@/lib/utils";
 
 /** 由外壳提供：Linux 自绘窗口按钮要接在每一屏页头的最右端。 */
+export const AccountContext = createContext<ReactNode>(null);
 export const WindowControlsContext = createContext<ReactNode>(null);
 
 const NO_DRAG = { WebkitAppRegion: "no-drag" } as React.CSSProperties;
@@ -50,6 +51,7 @@ export function AppPageHeader({
   truncateTitle = false,
   className,
 }: AppPageHeaderProps) {
+  const account = useContext(AccountContext);
   const windowControls = useContext(WindowControlsContext);
   // 自绘窗口按钮启用时没有系统标题栏，页头必须同时提供拖动入口。
   const dragRegionAttr = windowControls
@@ -113,6 +115,11 @@ export function AppPageHeader({
           style={NO_DRAG}
         >
           {actions}
+        </div>
+      )}
+      {account && (
+        <div className="flex shrink-0 items-center" style={NO_DRAG}>
+          {account}
         </div>
       )}
       {windowControls && (

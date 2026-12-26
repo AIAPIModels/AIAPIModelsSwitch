@@ -1,3 +1,4 @@
+import { APP_IDS } from "@/config/appSpecs";
 import { http, HttpResponse } from "msw";
 import type { AppId } from "@/lib/api/types";
 import type { Provider, Settings } from "@/types";
@@ -78,6 +79,9 @@ export const handlers = [
     success(null),
   ),
   http.post(`${TAURI_ENDPOINT}/list_profiles`, () => success([])),
+  http.post(`${TAURI_ENDPOINT}/aiapimodels_status`, () =>
+    success(APP_IDS.filter((app) => listProviders(app)["aiapimodels-desktop"])),
+  ),
   http.post(`${TAURI_ENDPOINT}/get_providers`, async ({ request }) => {
     const { app } = await withJson<{ app: AppId }>(request);
     return success(getProviders(app));

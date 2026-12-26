@@ -1,3 +1,4 @@
+import { isAIAPIModelsProvider } from "@/lib/aiapimodels";
 import {
   lazy,
   Suspense,
@@ -84,6 +85,7 @@ import { AutoUpdatePrompt } from "@/components/AutoUpdatePrompt";
 import { NewLayoutDialog } from "@/components/shell/NewLayoutDialog";
 import {
   AppPageHeader,
+  AccountContext,
   WindowControlsContext,
 } from "@/components/shell/AppPageHeader";
 import { WindowControls } from "@/components/shell/WindowControls";
@@ -240,14 +242,16 @@ function App() {
   const [confirmLogout, setConfirmLogout] = useState(false);
   const chinese = i18n.language.startsWith("zh");
   async function refreshConnections() {
-    await Promise.all([
-      ...(["claude", "codex"] as const).map((app) =>
-        queryClient.invalidateQueries({
-          queryKey: ["providers", app],
-          refetchType: "all",
-        }),
+    await Promise.allSettled([
+      queryClient.invalidateQueries({ queryKey: ["aiapimodels-status"] }),
+      queryClient.invalidateQueries({
+        queryKey: ["providers"],
+        refetchType: "all",
+      }),
+      ...APP_IDS.filter((app) => appHas(app, "additive")).map((app) =>
+        refreshAdditiveLiveState(queryClient, app),
       ),
-      providersApi.updateTrayMenu().catch(() => {}),
+      providersApi.updateTrayMenu(),
     ]);
   }
   async function logoutAIAPIModels() {
@@ -280,70 +284,42 @@ function App() {
   }
 
   async function connectAIAPIModels() {
-    if (connecting || (activeApp !== "claude" && activeApp !== "codex")) return;
+    if (connecting) return;
     setConnecting(true);
     try {
-      const key = await invoke<string>("aiapimodels_login");
-      if (!key?.trim()) throw new Error("Missing API key");
-      const failed: string[] = [];
-      for (const app of ["claude", "codex"] as const) {
-        try {
-          const id = "aiapimodels-desktop";
-          const existing = (await providersApi.getAll(app))[id];
-          const provider: Provider = {
-            id,
-            name: "AIAPIModels",
-            category: "aggregator",
-            websiteUrl: "https://www.aiapimodels.com",
-            createdAt: existing?.createdAt ?? Date.now(),
-            settingsConfig:
-              app === "claude"
-                ? {
-                    env: {
-                      ANTHROPIC_AUTH_TOKEN: key,
-                      ANTHROPIC_BASE_URL: "https://api.aiapimodels.com",
-                      ANTHROPIC_MODEL: "claude-sonnet-5-5",
-                    },
-                  }
-                : {
-                    auth: { OPENAI_API_KEY: key },
-                    config: `model = "gpt-6.2-sol"
-model_provider = "aiapimodels"
-
-[model_providers.aiapimodels]
-name = "AIAPIModels"
-base_url = "https://api.aiapimodels.com/v1"
-wire_api = "responses"
-requires_openai_auth = true
-`,
-                  },
-          };
-          if (existing) await providersApi.update(provider, app);
-          else await providersApi.add(provider, app);
-          const result = await providersApi.switch(id, app);
-          result.warnings?.forEach((message) => toast.warning(message));
-        } catch {
-          failed.push(app === "claude" ? "Claude Code" : "Codex");
-        }
-      }
+      const { configured, ready, failed } = await invoke<{
+        configured: string[];
+        ready: string[];
+        failed: string[];
+      }>("aiapimodels_login");
+      const summary = chinese
+        ? `已配置 ${configured.length} 个应用，另有 ${ready.length} 个已在 Switch 中准备好`
+        : `Configured ${configured.length} apps. ${ready.length} more are ready in Switch.`;
       if (failed.length) {
         toast.error(
           chinese
-            ? `${failed.join("、")} 未能自动配置，请检查本机配置并重新授权`
-            : `Setup failed for ${failed.join(", ")}. Check local settings and reconnect.`,
+            ? `未能同步：${failed.join("、")}`
+            : `Sync failed for ${failed.join(", ")}`,
+          {
+            description: chinese
+              ? `${summary}。请检查本机配置，再从头像菜单重新授权。`
+              : `${summary} Check local settings and reconnect from the account menu.`,
+            duration: 12000,
+          },
         );
       } else {
-        toast.success(
-          chinese
-            ? "Claude Code 和 Codex 已切换到 AIAPIModels，请重启这两个工具"
-            : "Connected to AIAPIModels. Restart Claude Code and Codex.",
-        );
+        toast.success(summary, {
+          description: chinese
+            ? `请重启已打开的应用：${configured.join("、")}。新安装应用后可从头像菜单重新同步。`
+            : `Restart open apps (${configured.join(", ")}). Reconnect after installing more tools.`,
+          duration: 9000,
+        });
       }
     } catch {
       toast.error(
         chinese
-          ? "连接失败，请检查官网授权和本地配置后重试"
-          : "Check authorization and local settings, then retry.",
+          ? "授权未完成，请重试"
+          : "Authorization did not finish. Please retry.",
       );
     } finally {
       await refreshConnections();
@@ -511,11 +487,9 @@ requires_openai_auth = true
   });
   const { data: piCurrentState } = usePiCurrentState(activeApp === "pi");
   const providers = useMemo(() => data?.providers ?? {}, [data]);
-  const linkedHere = Boolean(providers["aiapimodels-desktop"]);
-  const { data: linkedElsewhere, isPending: checkingLink } = useQuery({
-    ...providersQueryOptions(activeApp === "claude" ? "codex" : "claude"),
-    enabled: !linkedHere && (activeApp === "claude" || activeApp === "codex"),
-    select: (result) => Boolean(result.providers["aiapimodels-desktop"]),
+  const { data: linkedApps = [], isPending: checkingLink } = useQuery({
+    queryKey: ["aiapimodels-status"],
+    queryFn: () => invoke<string[]>("aiapimodels_status"),
   });
   const currentProviderId = data?.currentProviderId ?? "";
   const isOpenClawView = activeApp === "openclaw" && isAppPage(currentView);
@@ -1493,62 +1467,6 @@ requires_openai_auth = true
             </Suspense>
           )}
           {appMenu}
-          {currentView === "providers" &&
-            (activeApp === "claude" || activeApp === "codex") &&
-            (linkedHere || linkedElsewhere ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label={
-                      chinese ? "AIAPIModels 账户" : "AIAPIModels account"
-                    }
-                    disabled={connecting}
-                    title="AIAPIModels"
-                    className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-teal-500 to-emerald-700 text-white shadow-sm hover:brightness-110 focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-60"
-                  >
-                    <UserRound className="h-5 w-5" aria-hidden="true" />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    onSelect={() =>
-                      void handleOpenWebsite(
-                        "https://www.aiapimodels.com/console#keys",
-                      )
-                    }
-                  >
-                    {chinese ? "管理 API 密钥" : "Manage API keys"}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => void connectAIAPIModels()}>
-                    {chinese
-                      ? "重新授权 / 切换账号"
-                      : "Reconnect / switch account"}
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => setConfirmLogout(true)}>
-                    {chinese ? "退出登录" : "Sign out"}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : (
-              !isLoading &&
-              !checkingLink && (
-                <Button
-                  variant="quiet"
-                  disabled={connecting}
-                  onClick={connectAIAPIModels}
-                >
-                  {connecting
-                    ? chinese
-                      ? "等待官网授权…"
-                      : "Authorizing…"
-                    : chinese
-                      ? "登录 AIAPIModels"
-                      : "AIAPIModels sign in"}
-                </Button>
-              )
-            ))}
         </>
       }
     />
@@ -1597,7 +1515,7 @@ requires_openai_auth = true
     onEdit: (provider: Provider) =>
       editProviderStore.open(provider, currentModeView),
     onDelete: (provider: Provider) => {
-      if (provider.id !== "aiapimodels-desktop")
+      if (!isAIAPIModelsProvider(activeApp, provider))
         setConfirmAction({ provider, action: "delete" });
     },
     onConfigureUsage: openUsageScriptModal,
@@ -1888,6 +1806,68 @@ requires_openai_auth = true
     return isAppPage(currentView) ? renderAppPage() : renderGlobalPage();
   };
 
+  const accountMenu =
+    linkedApps.length > 0 ? (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={chinese ? "AIAPIModels 账户" : "AIAPIModels account"}
+            disabled={connecting}
+            title="AIAPIModels"
+            className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-teal-500 to-emerald-700 text-white shadow-sm hover:brightness-110 focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-60"
+          >
+            <UserRound className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <div className="px-2 py-1.5 text-xs text-fg-3">
+            {chinese
+              ? `已在 Switch 中关联 ${linkedApps.length} 个应用`
+              : `${linkedApps.length} apps linked in Switch`}
+          </div>
+          {activeApp === "gemini" && (
+            <div className="max-w-60 px-2 pb-1.5 text-xs text-fg-3">
+              {chinese
+                ? "Gemini CLI 需要原生 Gemini 接口，暂不写入密钥。"
+                : "Gemini CLI needs the native Gemini API. No key was written."}
+            </div>
+          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={() =>
+              void handleOpenWebsite("https://www.aiapimodels.com/console#keys")
+            }
+          >
+            {chinese ? "管理 API 密钥" : "Manage API keys"}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void connectAIAPIModels()}>
+            {chinese ? "重新授权 / 同步应用" : "Reconnect / sync apps"}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setConfirmLogout(true)}>
+            {chinese ? "退出登录" : "Sign out"}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ) : (
+      !checkingLink && (
+        <Button
+          variant="quiet"
+          disabled={connecting}
+          onClick={connectAIAPIModels}
+        >
+          {connecting
+            ? chinese
+              ? "等待官网授权…"
+              : "Authorizing…"
+            : chinese
+              ? "登录 AIAPIModels"
+              : "AIAPIModels sign in"}
+        </Button>
+      )
+    );
+
   return (
     <WindowControlsContext.Provider
       value={useAppWindowControls ? <WindowControls /> : null}
@@ -1948,7 +1928,9 @@ requires_openai_auth = true
             }
             className="flex min-h-0 flex-1 flex-col"
           >
-            <Suspense fallback={<PageLoading />}>{renderContent()}</Suspense>
+            <AccountContext.Provider value={accountMenu}>
+              <Suspense fallback={<PageLoading />}>{renderContent()}</Suspense>
+            </AccountContext.Provider>
           </div>
           <AutoUpdatePrompt />
         </main>
@@ -1990,8 +1972,8 @@ requires_openai_auth = true
         title={chinese ? "退出 AIAPIModels？" : "Sign out of AIAPIModels?"}
         message={
           chinese
-            ? "将移除本机 Claude Code 和 Codex 的 AIAPIModels 登录配置。正在使用该配置的工具会切回官方登录。官网登录和 API 密钥保留。"
-            : "Remove the AIAPIModels connection from Claude Code and Codex on this device. Tools using it will return to native sign-in. Your website session and API keys will remain active."
+            ? "将移除本机所有已关联应用（包括 Claude Code 和 Codex）的 AIAPIModels 配置。请重启相关应用。官网会话和 API 密钥保留。"
+            : "Remove the AIAPIModels connection from all linked apps on this device, including Claude Code and Codex. Restart the affected apps. Your website session and API keys will remain active."
         }
         confirmText={chinese ? "退出登录" : "Sign out"}
         pending={connecting}

@@ -81,47 +81,6 @@ pub async fn get_current_provider(
 }
 
 #[tauri::command]
-pub async fn add_provider(
-    app_handle: tauri::AppHandle,
-    app: String,
-    provider: Provider,
-    #[allow(non_snake_case)] addToLive: Option<bool>,
-    #[allow(non_snake_case)] editorSave: Option<EditorSave>,
-) -> Result<crate::services::provider::ProviderMutationResult, String> {
-    let app_type = AppType::from_str(&app)?;
-    if !matches!(app_type, AppType::Claude | AppType::Codex)
-        || provider.id != crate::aiapimodels::DESKTOP_ID
-    {
-        return Err("请通过 AIAPIModels 登录自动配置供应商".into());
-    }
-    let add_to_live = addToLive.unwrap_or(true);
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app_handle
-            .try_state::<AppState>()
-            .ok_or_else(|| "应用状态不可用".to_string())?;
-        if app_type == AppType::Agy && add_to_live {
-            return agy_direct::save_from_editor_with_outcome(
-                state.inner(),
-                &app_handle.state::<AgyAccountState>().0,
-                provider,
-                editorSave,
-            )
-            .map_err(|e| e.to_string());
-        }
-        ProviderService::add_from_editor_with_outcome(
-            state.inner(),
-            app_type,
-            provider,
-            add_to_live,
-            editorSave,
-        )
-        .map_err(|e| e.to_string())
-    })
-    .await
-    .map_err(|e| format!("供应商添加任务执行失败: {e}"))?
-}
-
-#[tauri::command]
 pub async fn update_provider<R: tauri::Runtime>(
     app_handle: tauri::AppHandle<R>,
     app: String,
@@ -134,6 +93,18 @@ pub async fn update_provider<R: tauri::Runtime>(
         let state = app_handle
             .try_state::<AppState>()
             .ok_or_else(|| "应用状态不可用".to_string())?;
+        let original = originalId.as_deref().unwrap_or(&provider.id);
+        if let Some(Ok(saved)) = state
+            .db
+            .read_provider(&app_type, original)
+            .map_err(|e| e.to_string())?
+        {
+            if crate::aiapimodels::managed(&app_type, &saved)
+                != crate::aiapimodels::managed(&app_type, &provider)
+            {
+                return Err("请从头像菜单管理 AIAPIModels 登录".into());
+            }
+        }
         if app_type == AppType::Agy && originalId.as_ref().is_none_or(|id| id == &provider.id) {
             return agy_direct::save_from_editor_with_outcome(
                 state.inner(),

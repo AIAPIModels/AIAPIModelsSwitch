@@ -1642,11 +1642,11 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             aiapimodels::aiapimodels_login,
+            aiapimodels::aiapimodels_status,
             aiapimodels::aiapimodels_logout,
             commands::get_providers,
             commands::get_unreadable_providers,
             commands::get_current_provider,
-            commands::add_provider,
             commands::update_provider,
             commands::get_provider_editor_view,
             commands::delete_provider,

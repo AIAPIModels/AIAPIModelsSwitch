@@ -7664,9 +7664,23 @@ impl ProviderService {
         app_type: AppType,
         id: &str,
     ) -> Result<ProviderMutationResult, AppError> {
-        if id == crate::aiapimodels::DESKTOP_ID && matches!(app_type, AppType::Claude | AppType::Codex) {
-            return Err(AppError::Message("请从头像菜单退出 AIAPIModels 登录".into()));
-        }
+        Self::delete_checked(state, app_type, id, false)
+    }
+
+    pub(crate) fn delete_for_signout(
+        state: &AppState,
+        app_type: AppType,
+        id: &str,
+    ) -> Result<ProviderMutationResult, AppError> {
+        Self::delete_checked(state, app_type, id, true)
+    }
+
+    fn delete_checked(
+        state: &AppState,
+        app_type: AppType,
+        id: &str,
+        signing_out: bool,
+    ) -> Result<ProviderMutationResult, AppError> {
         let _native_guard = lock_native_provider_operations(state, &app_type);
         // Guard the account-binding check and deletion with the same lock as card creation/edits.
         let _official_guard = if official_account_cards::auth_provider_for_app(&app_type).is_some()
@@ -7678,8 +7692,22 @@ impl ProviderService {
         } else {
             None
         };
-        if let Some(Ok(provider)) = state.db.read_provider(&app_type, id)? {
-            official_account_cards::ensure_card_deletable(&app_type, &provider)?;
+        let row = state.db.read_provider(&app_type, id)?;
+        let provider = row.as_ref().and_then(|row| row.as_ref().ok());
+        if provider.is_some_and(|row| crate::aiapimodels::managed(&app_type, row)) != signing_out {
+            return Err(AppError::Message(
+                "请从头像菜单退出 AIAPIModels 登录".into(),
+            ));
+        }
+        if let Some(provider) = provider {
+            official_account_cards::ensure_card_deletable(&app_type, provider)?;
+        }
+        if signing_out && app_type == AppType::Kimi {
+            Self::ensure_kimi_provider_editable(id)?;
+            crate::kimi_config::sign_out_and_commit(id, || {
+                state.db.delete_provider(&app_type, id)
+            })?;
+            return Ok(ProviderMutationResult::UNCHANGED);
         }
         Self::delete_inner(state, app_type, id)
     }

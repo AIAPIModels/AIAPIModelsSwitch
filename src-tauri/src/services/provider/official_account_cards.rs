@@ -180,7 +180,7 @@ fn build_official_card(
 
     let (name, settings_config, website_url, icon, icon_color, common_config_enabled, usage_script) =
         match app_type {
-            AppType::Claude | AppType::Codex => {
+            AppType::Claude | AppType::ClaudeDesktop | AppType::Codex => {
                 let (name, settings_config, website_url, icon, icon_color) =
                     seed_card_defaults(app_type, &suffix);
                 (
@@ -356,7 +356,7 @@ pub(crate) fn native_login_card(
         .into_iter()
         .chain(providers.values())
         .find(|card| {
-            is_official_for_app(app, card)
+            (is_official_for_app(app, card) || (*app == AppType::ClaudeDesktop && crate::claude_desktop_config::is_official_provider(card)))
                 && bound_official_account_id(app, card).is_none()
                 && (*app != AppType::Codex
                     || crate::proxy::providers::is_codex_official_provider(card))

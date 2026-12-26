@@ -1,4 +1,8 @@
 use crate::{app_config::AppType, error::AppError, store::AppState};
+mod catalog;
+use crate::provider::Provider;
+use crate::services::provider::{provider_exists_in_live_config, ProviderService};
+static ACCOUNT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 use axum::{extract::Query, routing::get, Router};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
@@ -16,7 +20,11 @@ struct Credentials {
 }
 
 #[tauri::command]
-pub async fn aiapimodels_login(app: tauri::AppHandle) -> Result<String, String> {
+pub async fn aiapimodels_login(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<Connection, String> {
+    let _guard = ACCOUNT_LOCK.try_lock().map_err(|_| "busy".to_owned())?;
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(|_| "localhost")?;
@@ -70,10 +78,120 @@ pub async fn aiapimodels_login(app: tauri::AppHandle) -> Result<String, String> 
     if key.secret.is_empty() {
         return Err("authorization".into());
     }
-    Ok(key.secret)
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || configure_all(&state, &key.secret))
+        .await
+        .map_err(|_| "configuration".to_owned())
 }
 
 pub(crate) const DESKTOP_ID: &str = "aiapimodels-desktop";
+
+pub(crate) fn managed(app: &AppType, row: &Provider) -> bool {
+    *app != AppType::Gemini
+        && row.id == catalog::id(app)
+        && (row.website_url.as_deref() == Some(catalog::SITE)
+            || (matches!(app, AppType::Claude | AppType::Codex) && row.name == "AIAPIModels"))
+}
+
+#[derive(serde::Serialize, Default)]
+pub struct Connection {
+    configured: Vec<String>,
+    ready: Vec<String>,
+    failed: Vec<String>,
+}
+
+fn check_ownership(state: &AppState, app: &AppType) -> Result<Option<Provider>, AppError> {
+    let row = state.db.get_provider_by_id(catalog::id(app), app)?;
+    if row.as_ref().is_some_and(|row| !managed(app, row)) {
+        return Err(AppError::InvalidInput("Provider ID already in use".into()));
+    }
+    if *app == AppType::Codebuddy {
+        if let Some(model) = crate::codebuddy_config::get_providers()?.get(catalog::GPT) {
+            if model.get("url").and_then(|v| v.as_str()) != Some(catalog::CHAT) {
+                return Err(AppError::InvalidInput(
+                    "CodeBuddy model already in use".into(),
+                ));
+            }
+        }
+    }
+    Ok(row)
+}
+
+fn configure(
+    state: &AppState,
+    app: &AppType,
+    key: &str,
+    installed: bool,
+) -> Result<bool, AppError> {
+    let old = check_ownership(state, app)?;
+    let mut row = catalog::provider(app, key)?;
+    let id = catalog::id(app);
+    let additive = app.spec().additive;
+    let live = additive && provider_exists_in_live_config(app, id)?;
+    if old.is_none() && live {
+        return Err(AppError::InvalidInput(
+            "This provider is owned by another configuration".into(),
+        ));
+    }
+    let apply = installed
+        || live
+        || (!additive && crate::mode::current::is_referenced(&state.db, app, id)?);
+    if let Some(previous) = old {
+        row.created_at = previous.created_at;
+        row.sort_index = previous.sort_index;
+        row.meta = previous.meta;
+        row.in_failover_queue = previous.in_failover_queue;
+        ProviderService::update(state, app.clone(), Some(id), row)?;
+        if additive && apply && !provider_exists_in_live_config(app, id)? {
+            if matches!(app, AppType::Qoder | AppType::Kimi | AppType::Copilot) {
+                ProviderService::add_to_live_config(state, app.clone(), id)?;
+            } else {
+                ProviderService::switch(state, app.clone(), id)?;
+            }
+        }
+    } else if additive {
+        ProviderService::add(state, app.clone(), row, apply)?;
+    } else {
+        ProviderService::add_without_switching(state, app.clone(), row)?;
+    }
+    if !additive && apply {
+        ProviderService::switch(state, app.clone(), id)?;
+    }
+    Ok(apply)
+}
+
+fn configure_all(state: &AppState, key: &str) -> Connection {
+    let mut result = Connection::default();
+    for app in catalog::supported() {
+        let destination = match configure(state, &app, key, catalog::installed(state, &app)) {
+            Ok(true) => &mut result.configured,
+            Ok(false) => &mut result.ready,
+            Err(_) => &mut result.failed,
+        };
+        destination.push(app.display_name().to_owned());
+    }
+    result
+}
+
+#[tauri::command]
+pub async fn aiapimodels_status(state: tauri::State<'_, AppState>) -> Result<Vec<String>, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        catalog::supported()
+            .filter(|app| {
+                state
+                    .db
+                    .get_provider_by_id(catalog::id(app), app)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|row| managed(app, &row))
+            })
+            .map(|app| app.as_str().to_owned())
+            .collect()
+    })
+    .await
+    .map_err(|_| "status".to_string())
+}
 
 // Codex preserves named routes for resumable sessions, even on switch to native
 // login. Only remove the desktop-generated route if it still holds our key.
@@ -116,6 +234,22 @@ fn clear_codex_route(key: &str) -> Result<(), AppError> {
 }
 
 fn disconnect(state: &AppState, app: &AppType) -> Result<(), AppError> {
+    let id = catalog::id(app);
+    if !state.db.provider_exists(id, app)? {
+        return Ok(());
+    }
+    if !state
+        .db
+        .get_provider_by_id(id, app)?
+        .as_ref()
+        .is_some_and(|row| managed(app, row))
+    {
+        return Ok(());
+    }
+    if app.spec().additive {
+        check_ownership(state, app)?;
+        return ProviderService::delete_for_signout(state, app.clone(), id).map(|_| ());
+    }
     let _guard = crate::mode::controller::lock_settled_blocking(state, app)?;
     if !state.db.provider_exists(DESKTOP_ID, app)? {
         return Ok(());
@@ -147,12 +281,13 @@ fn disconnect(state: &AppState, app: &AppType) -> Result<(), AppError> {
 
 #[tauri::command]
 pub async fn aiapimodels_logout(state: tauri::State<'_, AppState>) -> Result<Vec<String>, String> {
+    let _guard = ACCOUNT_LOCK.try_lock().map_err(|_| "busy".to_owned())?;
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut failed = Vec::new();
-        for (app, name) in [(AppType::Claude, "Claude Code"), (AppType::Codex, "Codex")] {
+        for app in catalog::supported() {
             if disconnect(&state, &app).is_err() {
-                failed.push(name.to_owned());
+                failed.push(app.display_name().to_owned());
             }
         }
         failed
@@ -231,5 +366,83 @@ mod tests {
             }
             assert!(!crate::mode::current::is_referenced(&state.db, &app, DESKTOP_ID).unwrap());
         }
+    }
+    #[test]
+    #[serial_test::serial]
+    fn aiapimodels_round_trip_every_adapter() {
+        let home = crate::test_support::TempUserHome::new();
+        let _vars = crate::test_support::EnvVars::new()
+            .remove("MINIMAX_DATA_DIR")
+            .remove("MAVIS_DATA_DIR")
+            .remove("PI_CODING_AGENT_DIR")
+            .remove("PI_CONFIG_DIR")
+            .remove("CODEBUDDY_CONFIG_DIR")
+            .remove("KIMI_CODE_HOME")
+            .remove("COPILOT_HOME")
+            .remove("COPILOT_PROVIDERS_CONFIG")
+            .remove("QODER_CONFIG_DIR")
+            .remove("QODERCN_CONFIG_DIR")
+            .remove("HERMES_HOME")
+            .remove("OPENCLAW_CONFIG_PATH")
+            .remove("OPENCLAW_STATE_DIR")
+            .remove("OPENCODE_CONFIG_DIR")
+            .remove("OPENCODE_CONFIG")
+            .remove("DSH_HOME")
+            .remove("CODEX_HOME")
+            .remove("XDG_CONFIG_HOME")
+            .remove("XDG_DATA_HOME");
+        crate::settings::reload_settings().unwrap();
+        assert_eq!(crate::config::get_home_dir(), home.path());
+        let state = AppState::new(Arc::new(Database::memory().unwrap()));
+        state.db.init_default_official_providers().unwrap();
+        assert_eq!(catalog::supported().count(), 18);
+        let mut errors = Vec::new();
+        for app in catalog::supported() {
+            let trial = || -> Result<(), AppError> {
+                let id = catalog::id(&app);
+                configure(&state, &app, "test-switch-a", false)?;
+                configure(&state, &app, "test-switch-b", true)?;
+                configure(&state, &app, "test-switch-c", true)?;
+                let cards = ProviderService::list(&state, app.clone())?;
+                let Some(row) = cards.get(id) else {
+                    return Err(AppError::Config("missing managed card".into()));
+                };
+                if !managed(&app, row) || !row.settings_config.to_string().contains("test-switch-c")
+                {
+                    return Err(AppError::Config("stale card".into()));
+                }
+                if app.spec().additive && !provider_exists_in_live_config(&app, id)? {
+                    return Err(AppError::Config("no live provider".into()));
+                }
+                assert!(ProviderService::delete(&state, app.clone(), id).is_err());
+                disconnect(&state, &app)?;
+                disconnect(&state, &app)?;
+                if state.db.provider_exists(id, &app)? || provider_exists_in_live_config(&app, id)?
+                {
+                    return Err(AppError::Config("residual card".into()));
+                }
+                configure(&state, &app, "test-fresh", true)?;
+                disconnect(&state, &app)?;
+                Ok(())
+            };
+            if let Err(e) = trial() {
+                errors.push(format!("{app:?}: {e}"));
+            }
+        }
+        assert!(errors.is_empty(), "{errors:#?}");
+
+        let app = AppType::Codebuddy;
+        let mut other = catalog::provider(&app, "test-unrelated").unwrap();
+        other.website_url = Some("https://example.org".into());
+        state.db.save_provider(&app, &other).unwrap();
+        assert!(configure(&state, &app, "test-switch", true).is_err());
+        disconnect(&state, &app).unwrap();
+        let saved = state
+            .db
+            .get_provider_by_id(&other.id, &app)
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.website_url, other.website_url);
+        assert!(catalog::provider(&AppType::Gemini, "test").is_err());
     }
 }

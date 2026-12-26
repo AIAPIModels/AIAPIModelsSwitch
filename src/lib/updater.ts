@@ -5,7 +5,7 @@ export const REPO_URL = `https://github.com/${REPOSITORY}`;
 export const RELEASES_URL = `${REPO_URL}/releases`;
 // Release builds take their identity from the same tag that publishes the assets.
 export const SWITCH_VERSION = (
-  import.meta.env.VITE_SWITCH_TAG || "v4.0.62-aim.11"
+  import.meta.env.VITE_SWITCH_TAG || "v4.0.62-aim.12"
 ).replace(/^v/, "");
 const tagPattern = /^v(\d+\.\d+\.\d+(?:-aim\.\d+)?)$/;
 export function releaseUrl(version: string) {

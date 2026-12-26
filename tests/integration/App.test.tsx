@@ -272,28 +272,38 @@ describe("App integration with MSW", () => {
     ).toBeNull();
   });
 
-  it("authorizes once and selects both managed cards, updating existing ones on reconnect", async () => {
+  it("authorizes globally from OpenCode and refreshes every linked app on reconnect", async () => {
     const id = "aiapimodels-desktop";
-    let key = "test-one";
-    const authorize = vi.fn(() => HttpResponse.json(key));
+    let revision = 0;
+    const authorize = vi.fn(() => {
+      revision++;
+      for (const app of ["opencode", "claude", "codex"] as const) {
+        setProviders(app, {
+          [id]: { id, name: "AIAPIModels", settingsConfig: { revision } },
+        });
+        if (app !== "opencode") setCurrentProviderId(app, id);
+      }
+      return HttpResponse.json({
+        configured: ["OpenCode", "Claude Code", "Codex"],
+        ready: ["Hermes"],
+        failed: [],
+      });
+    });
     server.use(http.post("http://tauri.local/aiapimodels_login", authorize));
     const { default: App } = await import("@/App");
     renderApp(App);
+    await screen.findByText(/登录 AIAPIModels|AIAPIModels sign in/);
+    fireEvent.click(sidebarApp("OpenCode"));
     fireEvent.click(
       await screen.findByText(/登录 AIAPIModels|AIAPIModels sign in/),
     );
-    await waitFor(() => expect(getCurrentProviderId("codex")).toBe(id));
-    expect(getCurrentProviderId("claude")).toBe(id);
-    expect(authorize).toHaveBeenCalledTimes(1);
-    expect(
-      getProviders("claude")[id].settingsConfig.env.ANTHROPIC_AUTH_TOKEN,
-    ).toBe(key);
-    expect(getProviders("codex")[id].settingsConfig.auth.OPENAI_API_KEY).toBe(
-      key,
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-list")).toHaveTextContent(id),
     );
-    expect(await screen.findByTestId("current-provider")).toHaveTextContent(id);
-    const count = Object.keys(getProviders("codex")).length;
-    key = "test-two";
+    expect(authorize).toHaveBeenCalledTimes(1);
+    expect(getCurrentProviderId("codex")).toBe(id);
+    expect(getCurrentProviderId("claude")).toBe(id);
+    fireEvent.click(sidebarApp("Codex"));
     fireEvent.keyDown(
       await screen.findByLabelText(/AIAPIModels (账户|account)/),
       { key: "Enter" },
@@ -301,15 +311,9 @@ describe("App integration with MSW", () => {
     fireEvent.click(
       await screen.findByRole("menuitem", { name: /重新授权|Reconnect/ }),
     );
-    await waitFor(() =>
-      expect(getProviders("codex")[id].settingsConfig.auth.OPENAI_API_KEY).toBe(
-        key,
-      ),
-    );
-    expect(
-      getProviders("claude")[id].settingsConfig.env.ANTHROPIC_AUTH_TOKEN,
-    ).toBe(key);
-    expect(Object.keys(getProviders("codex"))).toHaveLength(count);
+    await waitFor(() => expect(authorize).toHaveBeenCalledTimes(2));
+    expect(getProviders("opencode")[id].settingsConfig.revision).toBe(2);
+    expect(Object.keys(getProviders("codex"))).toEqual([id]);
   });
 
   it("confirms avatar sign-out and refreshes the link on both tools", async () => {

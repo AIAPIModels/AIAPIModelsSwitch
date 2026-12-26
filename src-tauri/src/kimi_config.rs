@@ -293,7 +293,11 @@ fn write(path: &Path, before: &Value, after: &Value) -> Result<(), AppError> {
             }
         }
         if before.get("default_model") != after.get("default_model") {
-            document["default_model"] = next["default_model"].clone();
+            if let Some(model) = next.get("default_model") {
+                document["default_model"] = model.clone();
+            } else {
+                document.remove("default_model");
+            }
         }
         document.to_string()
     };
@@ -445,6 +449,32 @@ fn apply_provider_unchecked(
         document["providers"].as_object_mut().unwrap().remove(id);
     }
     Ok(document)
+}
+
+// Logout may clear a default owned by the departing account. Keep all
+// other selections intact, including secondary-model validation.
+pub(crate) fn sign_out_and_commit<T>(
+    id: &str,
+    commit: impl FnOnce() -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    let _guard = crate::sync_utils::lock_file_operation(&WRITE_LOCK);
+    let path = config_path();
+    crate::mcode_config::write_and_commit(
+        &path,
+        || {
+            let before = read(&path)?;
+            let mut base = before.clone();
+            if current_provider_in(&base) == Some(id) {
+                base.as_object_mut().unwrap().remove("default_model");
+            }
+            let after = apply_provider(&base, id, None, false)?;
+            if before != after {
+                write(&path, &before, &after)?;
+            }
+            Ok(())
+        },
+        commit,
+    )
 }
 
 pub(crate) fn save_and_commit<T>(

@@ -1,3 +1,4 @@
+import { isAIAPIModelsProvider } from "@/lib/aiapimodels";
 import { useMemo, useState, useEffect } from "react";
 import { GripVertical, ChevronDown, ChevronUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -761,7 +762,7 @@ export function ProviderCard({
             presentation={presentation}
             onEdit={() => onEdit(provider)}
             onDelete={
-              provider.id === "aiapimodels-desktop"
+              isAIAPIModelsProvider(appId, provider)
                 ? undefined
                 : () => onDelete(provider)
             }
