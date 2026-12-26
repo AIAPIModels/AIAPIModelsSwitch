@@ -63,7 +63,7 @@ async function renderAbout(autoUpdateEnabled = false) {
   render(
     <AboutSection isPortable={false} autoUpdateEnabled={autoUpdateEnabled} />,
   );
-  await screen.findByText("common.version v4.0.62-aim.12");
+  await screen.findByText("common.version v4.0.62-aim.13");
 }
 
 describe("AboutSection update button", () => {
@@ -83,7 +83,7 @@ describe("AboutSection update button", () => {
       screen.getByRole("button", { name: "settings.releaseNotes" }),
     );
     expect(api.openExternal).toHaveBeenCalledWith(
-      "https://github.com/AIAPIModels/AIAPIModelsSwitch/releases/tag/v4.0.62-aim.12",
+      "https://github.com/AIAPIModels/AIAPIModelsSwitch/releases/tag/v4.0.62-aim.13",
     );
   });
 
