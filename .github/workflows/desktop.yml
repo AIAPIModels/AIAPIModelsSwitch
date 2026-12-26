@@ -51,7 +51,7 @@ jobs:
               arch=Intel
               cpu=x86_64
               if [[ "$TARGET" == aarch64-* ]]; then arch=ARM64; cpu=arm64; fi
-              lipo -verify_arch "$cpu" "$folder/macos/AIAPIModelsSwitch.app/Contents/MacOS/cc-switch"
+              lipo "$folder/macos/AIAPIModelsSwitch.app/Contents/MacOS/cc-switch" -verify_arch "$cpu"
               bash package.sh "$folder/macos/AIAPIModelsSwitch.app" "$PWD/out/AIAPIModelsSwitch-macOS-$arch.zip" ;;
             Windows)
               cp "$folder"/msi/*.msi out/AIAPIModelsSwitch-Windows-x64.msi ;;
