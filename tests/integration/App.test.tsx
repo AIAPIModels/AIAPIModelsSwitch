@@ -10,11 +10,12 @@ import {
 } from "@testing-library/react";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { http, HttpResponse } from "msw";
-import { providersApi } from "@/lib/api/providers";
 import {
+  deleteProvider,
+  getCurrentProviderId,
+  getProviders,
   resetProviderState,
   setCurrentProviderId,
-  setLiveProviderIds,
   setProviders,
   setSettings,
 } from "../msw/state";
@@ -74,9 +75,11 @@ vi.mock("@/components/providers/ProviderList", () => ({
         switch
       </button>
       <button onClick={() => onEdit(providers[currentProviderId])}>edit</button>
-      <button onClick={() => onDuplicate(providers[currentProviderId])}>
-        duplicate
-      </button>
+      {onDuplicate && (
+        <button onClick={() => onDuplicate(providers[currentProviderId])}>
+          duplicate
+        </button>
+      )}
       <button onClick={() => onConfigureUsage(providers[currentProviderId])}>
         usage
       </button>
@@ -89,30 +92,9 @@ vi.mock("@/components/providers/ProviderList", () => ({
       <button onClick={() => onRemoveFromConfig?.(Object.values(providers)[0])}>
         remove
       </button>
-      <button onClick={() => onCreate?.()}>create</button>
+      {onCreate && <button onClick={onCreate}>create</button>}
     </div>
   ),
-}));
-
-vi.mock("@/components/providers/AddProviderDialog", () => ({
-  AddProviderDialog: ({ open, onOpenChange, onSubmit, appId }: any) =>
-    open ? (
-      <div data-testid="add-provider-dialog">
-        <button
-          onClick={() =>
-            onSubmit({
-              name: `New ${appId} Provider`,
-              settingsConfig: {},
-              category: "custom",
-              sortIndex: 99,
-            })
-          }
-        >
-          confirm-add
-        </button>
-        <button onClick={() => onOpenChange(false)}>close-add</button>
-      </div>
-    ) : null,
 }));
 
 vi.mock("@/components/providers/EditProviderDialog", async () => {
@@ -290,6 +272,89 @@ describe("App integration with MSW", () => {
     ).toBeNull();
   });
 
+  it("authorizes once and selects both managed cards, updating existing ones on reconnect", async () => {
+    const id = "aiapimodels-desktop";
+    let key = "test-one";
+    const authorize = vi.fn(() => HttpResponse.json(key));
+    server.use(http.post("http://tauri.local/aiapimodels_login", authorize));
+    const { default: App } = await import("@/App");
+    renderApp(App);
+    fireEvent.click(
+      await screen.findByText(/登录 AIAPIModels|AIAPIModels sign in/),
+    );
+    await waitFor(() => expect(getCurrentProviderId("codex")).toBe(id));
+    expect(getCurrentProviderId("claude")).toBe(id);
+    expect(authorize).toHaveBeenCalledTimes(1);
+    expect(
+      getProviders("claude")[id].settingsConfig.env.ANTHROPIC_AUTH_TOKEN,
+    ).toBe(key);
+    expect(getProviders("codex")[id].settingsConfig.auth.OPENAI_API_KEY).toBe(
+      key,
+    );
+    expect(await screen.findByTestId("current-provider")).toHaveTextContent(id);
+    const count = Object.keys(getProviders("codex")).length;
+    key = "test-two";
+    fireEvent.keyDown(
+      await screen.findByLabelText(/AIAPIModels (账户|account)/),
+      { key: "Enter" },
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: /重新授权|Reconnect/ }),
+    );
+    await waitFor(() =>
+      expect(getProviders("codex")[id].settingsConfig.auth.OPENAI_API_KEY).toBe(
+        key,
+      ),
+    );
+    expect(
+      getProviders("claude")[id].settingsConfig.env.ANTHROPIC_AUTH_TOKEN,
+    ).toBe(key);
+    expect(Object.keys(getProviders("codex"))).toHaveLength(count);
+  });
+
+  it("confirms avatar sign-out and refreshes the link on both tools", async () => {
+    const id = "aiapimodels-desktop";
+    for (const app of ["claude", "codex"] as const) {
+      setProviders(app, {
+        [id]: { id, name: "AIAPIModels", settingsConfig: {} },
+        [app]: { id: app, name: app + "-other", settingsConfig: {} },
+      });
+      setCurrentProviderId(app, id);
+    }
+    const logout = vi.fn(() => {
+      deleteProvider("claude", id);
+      deleteProvider("codex", id);
+      return HttpResponse.json([]);
+    });
+    server.use(http.post("http://tauri.local/aiapimodels_logout", logout));
+    const { default: App } = await import("@/App");
+    renderApp(App);
+    const account = await screen.findByLabelText(/AIAPIModels (账户|account)/);
+    fireEvent.keyDown(account, { key: "Enter" });
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: /退出登录|Sign out/ }),
+    );
+    expect(await screen.findByTestId("confirm-message")).toHaveTextContent(
+      "Claude Code",
+    );
+    expect(logout).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("confirm-delete"));
+    await waitFor(() => expect(logout).toHaveBeenCalledOnce());
+    expect(
+      await screen.findByText(/登录 AIAPIModels|AIAPIModels sign in/),
+    ).toBeTruthy();
+    fireEvent.click(sidebarApp("Codex"));
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-list")).toHaveTextContent(
+        "codex-other",
+      ),
+    );
+    expect(screen.getByTestId("provider-list")).not.toHaveTextContent(id);
+    expect(
+      await screen.findByText(/登录 AIAPIModels|AIAPIModels sign in/),
+    ).toBeTruthy();
+  });
+
   it("covers basic provider flows via real hooks", async () => {
     const { default: App } = await import("@/App");
     renderApp(App);
@@ -312,17 +377,8 @@ describe("App integration with MSW", () => {
     fireEvent.click(screen.getByText("save-script"));
     fireEvent.click(screen.getByText("close-usage"));
 
-    fireEvent.click(screen.getByText("create"));
-    expect(
-      await screen.findByTestId("add-provider-dialog"),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByText("confirm-add"));
-    await waitFor(() =>
-      expect(screen.getByTestId("provider-list").textContent).toMatch(
-        /New codex Provider/,
-      ),
-    );
-
+    expect(screen.queryByText("create")).toBeNull();
+    expect(screen.queryByText("duplicate")).toBeNull();
     fireEvent.click(screen.getByText("edit"));
     expect(
       await screen.findByTestId("edit-provider-dialog"),
@@ -335,11 +391,6 @@ describe("App integration with MSW", () => {
     );
 
     fireEvent.click(screen.getByText("switch"));
-    fireEvent.click(screen.getByText("duplicate"));
-    await waitFor(() =>
-      expect(screen.getByTestId("provider-list").textContent).toMatch(/copy/),
-    );
-
     fireEvent.click(screen.getByText("open-website"));
 
     emitTauriEvent("provider-switched", {
@@ -351,7 +402,7 @@ describe("App integration with MSW", () => {
     expect(toastSuccessMock).toHaveBeenCalled();
   }, 10_000);
 
-  it("opens the shared add-provider dialog from Qoder's standard header", async () => {
+  it("does not expose a manual add button on other app headers", async () => {
     const { default: App } = await import("@/App");
     renderApp(App);
     await waitFor(() =>
@@ -367,15 +418,12 @@ describe("App integration with MSW", () => {
     const header = document.querySelector(
       "#content-area header",
     ) as HTMLElement;
-    fireEvent.click(
-      within(header).getByRole("button", {
-        name: /^(添加供应商|provider.addProvider|Add provider)$/,
+    expect(
+      within(header).queryByRole("button", {
+        name: /添加供应商|provider.addProvider|Add provider/i,
         hidden: true,
       }),
-    );
-    expect(
-      await screen.findByTestId("add-provider-dialog"),
-    ).toBeInTheDocument();
+    ).toBeNull();
   }, 15_000);
 
   it("refreshes the route pointer when the proxy fails over to another provider", async () => {
@@ -620,10 +668,7 @@ describe("App integration with MSW", () => {
         "codex-1",
       ),
     );
-    fireEvent.click(screen.getByText("create"));
-    expect(
-      await screen.findByTestId("add-provider-dialog"),
-    ).toBeInTheDocument();
+    expect(screen.queryByText("create")).toBeNull();
     fireEvent.keyDown(window, { key: ",", metaKey: true });
     expect(await screen.findByTestId("settings-page")).toBeInTheDocument();
     expect(screen.queryByTestId("add-provider-dialog")).not.toBeInTheDocument();
@@ -748,237 +793,18 @@ describe("App integration with MSW", () => {
     });
   });
 
-  it("duplicates openclaw providers with a generated key that avoids live-only ids", async () => {
-    setProviders("openclaw", {
-      deepseek: {
-        id: "deepseek",
-        name: "DeepSeek",
-        settingsConfig: {
-          baseUrl: "https://api.deepseek.com",
-          apiKey: "test-key",
-          api: "openai-completions",
-          models: [],
-        },
-        category: "custom",
-        sortIndex: 0,
-        createdAt: Date.now(),
-      },
-    });
-    setCurrentProviderId("openclaw", "deepseek");
-    setLiveProviderIds("openclaw", ["deepseek-copy"]);
-
-    const { default: App } = await import("@/App");
-    renderApp(App);
-
-    fireEvent.click(sidebarApp("OpenClaw"));
-
-    await waitFor(() =>
-      expect(screen.getByTestId("provider-list").textContent).toContain(
-        "deepseek",
-      ),
-    );
-
-    fireEvent.click(screen.getByText("duplicate"));
-
-    await waitFor(() => {
-      const providerList = screen.getByTestId("provider-list").textContent;
-      expect(providerList).toContain("deepseek-copy-2");
-      expect(providerList).toContain("DeepSeek copy");
-    });
-
-    expect(toastErrorMock).not.toHaveBeenCalledWith(
-      expect.stringContaining("Provider key is required for openclaw"),
-    );
-  });
-
-  it.each([
-    { options: { apiKey: "test-key" } },
-    { npm: "@ai-sdk/openai-compatible", models: {} },
-    { models: { "glm-5": { name: "GLM 5" } } },
-  ])(
-    "blocks incomplete OpenCode copies before saving or sorting: %j",
-    async (settingsConfig) => {
-      localStorage.setItem("cc-switch-last-app", "opencode");
-      setProviders("opencode", {
-        "opencode-go": {
-          id: "opencode-go",
-          name: "OpenCode Go",
-          settingsConfig,
-          sortIndex: 0,
-        },
-        other: { id: "other", name: "Other", settingsConfig: {}, sortIndex: 1 },
-      });
-      setCurrentProviderId("opencode", "opencode-go");
-      setLiveProviderIds("opencode", ["opencode-go"]);
-      const add = vi.spyOn(providersApi, "add");
-      const sort = vi.spyOn(providersApi, "updateSortOrder");
-      try {
-        const { default: App } = await import("@/App");
-        renderApp(App);
-        await waitFor(() =>
-          expect(screen.getByTestId("provider-list").textContent).toContain(
-            "opencode-go",
-          ),
-        );
-        fireEvent.click(screen.getByText("duplicate"));
-        await waitFor(() =>
-          expect(toastErrorMock).toHaveBeenCalledWith(
-            "opencode.duplicateRequiresDefinition",
-          ),
-        );
-        expect(add).not.toHaveBeenCalled();
-        expect(sort).not.toHaveBeenCalled();
-        expect(screen.getByTestId("provider-list").textContent).not.toContain(
-          "opencode-go-copy",
-        );
-      } finally {
-        add.mockRestore();
-        sort.mockRestore();
-      }
+  it.each(["OpenClaw", "OpenCode", "Codex"])(
+    "hides manual add and duplicate actions on %s",
+    async (name) => {
+      const { default: App } = await import("@/App");
+      renderApp(App);
+      fireEvent.click(await waitFor(() => sidebarApp(name)));
+      await screen.findByTestId("provider-list");
+      expect(screen.queryByText("duplicate")).toBeNull();
+      expect(screen.queryByText("create")).toBeNull();
+      expect(document.querySelector('[data-tour="add-provider"]')).toBeNull();
     },
   );
-
-  it("duplicates complete OpenCode providers using an unused ID", async () => {
-    localStorage.setItem("cc-switch-last-app", "opencode");
-    setProviders("opencode", {
-      custom: {
-        id: "custom",
-        name: "Custom",
-        sortIndex: 0,
-        settingsConfig: {
-          npm: "@ai-sdk/openai-compatible",
-          models: { "glm-5": { name: "GLM 5" } },
-        },
-      },
-    });
-    setCurrentProviderId("opencode", "custom");
-    setLiveProviderIds("opencode", ["custom-copy"]);
-    const { default: App } = await import("@/App");
-    renderApp(App);
-    await waitFor(() =>
-      expect(screen.getByTestId("provider-list").textContent).toContain(
-        "custom",
-      ),
-    );
-    fireEvent.click(screen.getByText("duplicate"));
-    await waitFor(() =>
-      expect(screen.getByTestId("provider-list").textContent).toContain(
-        "custom-copy-2",
-      ),
-    );
-    expect(toastErrorMock).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    { settingsConfig: { settings: { baseURL: "https://native.example" } } },
-    {
-      settingsConfig: { models: { "glm-5": { name: "GLM 5" } } },
-      meta: { opencodeConfigFormat: "v2" as const },
-    },
-  ])(
-    "blocks incomplete native OpenCode copies with a V2 message: %j",
-    async ({ settingsConfig, meta }) => {
-      localStorage.setItem("cc-switch-last-app", "opencode");
-      setProviders("opencode", {
-        native: {
-          id: "native",
-          name: "Native",
-          settingsConfig,
-          meta,
-          sortIndex: 0,
-        },
-      });
-      setCurrentProviderId("opencode", "native");
-      setLiveProviderIds("opencode", ["native"]);
-      const add = vi.spyOn(providersApi, "add");
-      try {
-        const { default: App } = await import("@/App");
-        renderApp(App);
-        await waitFor(() =>
-          expect(screen.getByTestId("provider-list").textContent).toContain(
-            "native",
-          ),
-        );
-        fireEvent.click(screen.getByText("duplicate"));
-        await waitFor(() =>
-          expect(toastErrorMock).toHaveBeenCalledWith(
-            "opencode.duplicateRequiresNativeDefinition",
-          ),
-        );
-        expect(add).not.toHaveBeenCalled();
-      } finally {
-        add.mockRestore();
-      }
-    },
-  );
-
-  it("duplicates complete native OpenCode providers using an unused ID", async () => {
-    localStorage.setItem("cc-switch-last-app", "opencode");
-    setProviders("opencode", {
-      native: {
-        id: "native",
-        name: "Native",
-        sortIndex: 0,
-        settingsConfig: {
-          package: "@opencode/ai/providers/openai",
-          models: { "gpt-5": { name: "GPT 5" } },
-        },
-        meta: { opencodeConfigFormat: "v2" },
-      },
-    });
-    setCurrentProviderId("opencode", "native");
-    setLiveProviderIds("opencode", ["native-copy"]);
-    const { default: App } = await import("@/App");
-    renderApp(App);
-    await waitFor(() =>
-      expect(screen.getByTestId("provider-list").textContent).toContain(
-        "native",
-      ),
-    );
-    fireEvent.click(screen.getByText("duplicate"));
-    await waitFor(() =>
-      expect(screen.getByTestId("provider-list").textContent).toContain(
-        "native-copy-2",
-      ),
-    );
-    expect(toastErrorMock).not.toHaveBeenCalled();
-  });
-
-  it("duplicates MiniMax Code providers under a generated unused key", async () => {
-    localStorage.setItem("cc-switch-last-app", "mcode");
-    const provider = (id: string, name: string) => ({
-      id,
-      name,
-      settingsConfig: {},
-      category: "custom" as const,
-      sortIndex: 0,
-      createdAt: Date.now(),
-    });
-    setProviders("mcode", {
-      kimi: provider("kimi", "Kimi"),
-      "kimi-copy": provider("kimi-copy", "Kimi copy"),
-    });
-    setCurrentProviderId("mcode", "kimi");
-
-    const { default: App } = await import("@/App");
-    renderApp(App);
-
-    await waitFor(() =>
-      expect(screen.getByTestId("provider-list").textContent).toContain(
-        "kimi-copy",
-      ),
-    );
-    fireEvent.click(screen.getByText("duplicate"));
-
-    await waitFor(() =>
-      expect(screen.getByTestId("provider-list").textContent).toContain(
-        "kimi-copy-2",
-      ),
-    );
-    expect(toastErrorMock).not.toHaveBeenCalledWith(
-      expect.stringContaining("Provider key is required for mcode"),
-    );
-  });
 
   it("refreshes MiniMax Code provider membership after removing it from live config", async () => {
     localStorage.setItem("cc-switch-last-app", "mcode");
@@ -1146,54 +972,6 @@ describe("App integration with MSW", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("confirm-dialog")).not.toBeInTheDocument(),
     );
-  });
-
-  it("shows toast when duplicate cannot load live provider ids", async () => {
-    setProviders("openclaw", {
-      deepseek: {
-        id: "deepseek",
-        name: "DeepSeek",
-        settingsConfig: {
-          baseUrl: "https://api.deepseek.com",
-          apiKey: "test-key",
-          api: "openai-completions",
-          models: [],
-        },
-        category: "custom",
-        sortIndex: 0,
-        createdAt: Date.now(),
-      },
-    });
-    setCurrentProviderId("openclaw", "deepseek");
-
-    const liveIdsSpy = vi
-      .spyOn(providersApi, "getOpenClawLiveProviderIds")
-      .mockRejectedValueOnce(new Error("broken config"));
-
-    const { default: App } = await import("@/App");
-    renderApp(App);
-
-    fireEvent.click(sidebarApp("OpenClaw"));
-
-    await waitFor(() =>
-      expect(screen.getByTestId("provider-list").textContent).toContain(
-        "deepseek",
-      ),
-    );
-
-    fireEvent.click(screen.getByText("duplicate"));
-
-    await waitFor(() => {
-      expect(toastErrorMock).toHaveBeenCalledWith(
-        expect.stringContaining("读取配置中的供应商标识失败"),
-      );
-    });
-
-    expect(screen.getByTestId("provider-list").textContent).not.toContain(
-      "deepseek-copy",
-    );
-
-    liveIdsSpy.mockRestore();
   });
 
   it("renders the Skills page with its own header", async () => {

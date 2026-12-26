@@ -104,7 +104,6 @@ pub struct TrayTexts {
     /// 不是官方订阅、但只能直连的卡（Antigravity 没填 Key、用了自定义 CA 证书）
     pub direct_only_suffix: &'static str,
     pub open_app_page: &'static str,
-    pub add_provider: &'static str,
     pub almost_out: &'static str,
     pub needs_attention: &'static str,
     pub problem_service_down: &'static str,
@@ -235,7 +234,6 @@ impl TrayTexts {
                 official_blocked_suffix: " (official plans don't go through routing)",
                 direct_only_suffix: " (direct connection only)",
                 open_app_page: "Open {app} page",
-                add_provider: "Add provider…",
                 almost_out: "almost out",
                 needs_attention: "needs attention",
                 problem_service_down: "The routing service isn't running (port {port})",
@@ -309,7 +307,6 @@ impl TrayTexts {
                 official_blocked_suffix: " (공식 요금제는 라우팅을 사용하지 않음)",
                 direct_only_suffix: " (직접 연결만 가능)",
                 open_app_page: "{app} 페이지 열기",
-                add_provider: "공급자 추가…",
                 almost_out: "거의 소진됨",
                 needs_attention: "확인 필요",
                 problem_service_down: "라우팅 서비스가 실행 중이 아닙니다 (포트 {port})",
@@ -381,7 +378,6 @@ impl TrayTexts {
                 official_blocked_suffix: " (offizielle Tarife laufen nicht über Routing)",
                 direct_only_suffix: " (nur Direktverbindung)",
                 open_app_page: "Seite von {app} öffnen",
-                add_provider: "Anbieter hinzufügen…",
                 almost_out: "fast aufgebraucht",
                 needs_attention: "erfordert Aufmerksamkeit",
                 problem_service_down: "Der Routing-Dienst läuft nicht (Port {port})",
@@ -455,7 +451,6 @@ impl TrayTexts {
                 official_blocked_suffix: " (официальные планы не идут через маршрутизацию)",
                 direct_only_suffix: " (только прямое подключение)",
                 open_app_page: "Открыть страницу {app}",
-                add_provider: "Добавить провайдера…",
                 almost_out: "почти исчерпано",
                 needs_attention: "требует внимания",
                 problem_service_down: "Служба маршрутизации не запущена (порт {port})",
@@ -527,7 +522,6 @@ impl TrayTexts {
                 official_blocked_suffix: " (resmî abonelikler yönlendirmeyi kullanmaz)",
                 direct_only_suffix: " (yalnızca doğrudan bağlantı)",
                 open_app_page: "{app} sayfasını aç",
-                add_provider: "Sağlayıcı ekle…",
                 almost_out: "bitmek üzere",
                 needs_attention: "ilgilenilmesi gerekiyor",
                 problem_service_down: "Yönlendirme hizmeti çalışmıyor (port {port})",
@@ -599,7 +593,6 @@ impl TrayTexts {
                 official_blocked_suffix: "（公式サブスクリプションはルーティングを通りません）",
                 direct_only_suffix: "（直接接続のみ）",
                 open_app_page: "{app} のページを開く",
-                add_provider: "プロバイダーを追加…",
                 almost_out: "残りわずか",
                 needs_attention: "対応が必要",
                 problem_service_down: "ルーティングサービスが動いていません（ポート {port}）",
@@ -673,7 +666,6 @@ impl TrayTexts {
                 official_blocked_suffix: "（官方訂閱不經過路由）",
                 direct_only_suffix: "（只能直連）",
                 open_app_page: "開啟 {app} 頁面",
-                add_provider: "新增供應商…",
                 almost_out: "快用完",
                 needs_attention: "需要處理",
                 problem_service_down: "路由服務沒在執行（連接埠 {port}）",
@@ -745,7 +737,6 @@ impl TrayTexts {
                 official_blocked_suffix: "（官方订阅不经过路由）",
                 direct_only_suffix: "（只能直连）",
                 open_app_page: "打开 {app} 页面",
-                add_provider: "添加供应商…",
                 almost_out: "快用完",
                 needs_attention: "需要处理",
                 problem_service_down: "路由服务没在运行（端口 {port}）",
@@ -2887,8 +2878,8 @@ fn app_entry(
     let app = snapshot.app.as_str();
     if snapshot.providers.is_empty() {
         return TrayEntry::item(
-            format!("nav:add:{app}"),
-            format!("{} · {}", snapshot.app.display_name(), texts.add_provider),
+            format!("nav:app:{app}"),
+            fill(texts.open_app_page, &[("app", snapshot.app.display_name())]),
         );
     }
     TrayEntry::Submenu {
@@ -3340,8 +3331,8 @@ pub(crate) fn collect_panel_model(app_state: &AppState) -> Result<PanelModel, Ap
             add_id: snapshot
                 .providers
                 .is_empty()
-                .then(|| format!("nav:add:{app}")),
-            add_text: texts.add_provider.to_string(),
+                .then(|| format!("nav:app:{app}")),
+            add_text: fill(texts.open_app_page, &[("app", snapshot.app.display_name())]),
             rows,
         });
     }
@@ -3809,7 +3800,7 @@ pub struct TrayNavigation {
     /// 设置分组（`routing`）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
-    /// `needsRoute`：弹「需要路由」对话框；`add`：开始添加供应商
+    /// `needsRoute`：弹「需要路由」对话框
     #[serde(skip_serializing_if = "Option::is_none")]
     pub intent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -3826,7 +3817,7 @@ impl TrayNavigation {
 static PENDING_NAVIGATION: Mutex<Option<TrayNavigation>> = Mutex::new(None);
 
 /// 解析 `nav:…` 菜单 id：`nav:main`、`nav:settings:<分组>`、`nav:app:<应用>[:…]`、
-/// `nav:add:<应用>`、`nav:needs:<应用>:<供应商 id>`。
+/// `nav:needs:<应用>:<供应商 id>`。
 fn parse_nav_id(id: &str) -> Option<TrayNavigation> {
     let rest = id.strip_prefix("nav:")?;
     let mut parts = rest.splitn(3, ':');
@@ -3847,11 +3838,6 @@ fn parse_nav_id(id: &str) -> Option<TrayNavigation> {
         },
         "app" => TrayNavigation {
             app: Some(app(target?)?),
-            ..Default::default()
-        },
-        "add" => TrayNavigation {
-            app: Some(app(target?)?),
-            intent: Some("add".to_string()),
             ..Default::default()
         },
         "needs" => TrayNavigation {

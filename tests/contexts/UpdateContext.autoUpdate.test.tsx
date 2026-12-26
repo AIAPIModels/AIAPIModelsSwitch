@@ -64,7 +64,7 @@ describe("UpdateProvider auto update", () => {
     info: { currentVersion: "4.0.0", availableVersion: version },
   });
 
-  it("starts the background download as soon as the startup check finds a new version", async () => {
+  it("announces releases without auto-install even with a legacy auto-update preference", async () => {
     // 开发构建不主动下载，这里按正式构建测
     vi.stubEnv("DEV", false);
     mocks.status.enabled = true;
@@ -76,17 +76,9 @@ describe("UpdateProvider auto update", () => {
       </UpdateProvider>,
     );
 
-    // 启动检查在挂载 1 秒后才跑
-    await waitFor(
-      () => expect(mocks.downloadAppUpdate).toHaveBeenCalledTimes(1),
-      { timeout: 3000 },
-    );
-    // 再查一次同一版本不会重复触发下载
-    await act(async () => {
-      await ctx.checkUpdate();
-      await ctx.refreshAutoUpdate();
-    });
-    expect(mocks.downloadAppUpdate).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(ctx.hasUpdate).toBe(true), { timeout: 3000 });
+    expect(mocks.checkForUpdate).toHaveBeenCalledTimes(1);
+    expect(mocks.downloadAppUpdate).not.toHaveBeenCalled();
   });
 
   it("does not download when the toggle is off", async () => {

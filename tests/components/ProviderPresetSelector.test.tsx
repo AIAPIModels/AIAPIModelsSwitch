@@ -486,7 +486,7 @@ describe("ProviderPresetSelector", () => {
     render(<TwoSteps onPresetChange={onPresetChange} />);
 
     const host = await screen.findByTestId("host");
-    // 自定义配置固定第一行；其余按分类分段（账号登录 → 模型厂商 → 第三方平台 → 云服务商 → 本地），段内按名称
+    // 自定义配置固定第一行，保留账号登录与模型厂商。
     const rows = within(host)
       .getAllByRole("button")
       .filter((button) => !button.hasAttribute("aria-pressed"));
@@ -495,13 +495,7 @@ describe("ProviderPresetSelector", () => {
       within(host)
         .getAllByRole("heading")
         .map((heading) => heading.textContent),
-    ).toEqual([
-      "providerPreset.group.login",
-      "providerPreset.group.vendor",
-      "providerPreset.group.thirdparty",
-      "providerPreset.group.cloud",
-      "providerPreset.group.local",
-    ]);
+    ).toEqual(["providerPreset.group.login", "providerPreset.group.vendor"]);
     const login = within(host).getByRole("region", {
       name: "providerPreset.group.login",
     });
@@ -510,14 +504,6 @@ describe("ProviderPresetSelector", () => {
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label")),
     ).toEqual(["GitHub Copilot", "preset.alpha"]);
-    expect(
-      within(
-        within(host).getByRole("region", {
-          name: "providerPreset.group.cloud",
-        }),
-      ).getByRole("button", { name: "AWS Bedrock" }),
-    ).toBeInTheDocument();
-
     await user.click(within(host).getByText("preset.zhipu"));
     expect(onPresetChange).toHaveBeenCalledWith("zhipu");
     expect(screen.queryByTestId("host")).not.toBeInTheDocument();
@@ -527,6 +513,30 @@ describe("ProviderPresetSelector", () => {
       screen.getByRole("button", { name: "providerPreset.change" }),
     );
     expect(await screen.findByTestId("host")).toBeInTheDocument();
+  });
+
+  it("omits hidden groups from categories, All, counts and search", async () => {
+    const user = userEvent.setup();
+    render(<TwoSteps onPresetChange={vi.fn()} />);
+    const picker = within(await screen.findByTestId("host"));
+    expect(
+      picker.getByRole("button", { name: "providerPreset.group.all 4" }),
+    ).toBeInTheDocument();
+    expect(
+      picker.queryByRole("button", {
+        name: /providerPreset\.group\.(thirdparty|cloud|local)/,
+      }),
+    ).toBeNull();
+    const search = picker.getByRole("textbox");
+    for (const name of ["Gamma", "AWS Bedrock", "Ollama"]) {
+      expect(picker.queryByRole("button", { name })).toBeNull();
+      await user.type(search, name);
+      expect(picker.getByText("providerPreset.noResults")).toBeInTheDocument();
+      await user.clear(search);
+    }
+    expect(
+      picker.getByRole("button", { name: "GitHub Copilot" }),
+    ).toBeInTheDocument();
   });
 
   it("shows the DeepSeek account subtitle for the DSH official preset", async () => {

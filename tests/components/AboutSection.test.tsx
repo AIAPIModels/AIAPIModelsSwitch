@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AboutSection } from "@/components/settings/AboutSection";
@@ -63,7 +63,7 @@ async function renderAbout(autoUpdateEnabled = false) {
   render(
     <AboutSection isPortable={false} autoUpdateEnabled={autoUpdateEnabled} />,
   );
-  await screen.findByText("common.version v4.0.59");
+  await screen.findByText("common.version v4.0.62-aim.11");
 }
 
 describe("AboutSection update button", () => {
@@ -77,25 +77,17 @@ describe("AboutSection update button", () => {
     update.checkUpdate.mockResolvedValue(false);
   });
 
-  it("disables the button and shows download status during auto download", async () => {
-    update.hasUpdate = true;
-    update.updateInfo = AVAILABLE;
-    update.autoUpdateDownloading = true;
-    await renderAbout(true);
-
-    const button = screen.getByRole("button", {
-      name: "autoUpdate.downloadingInline",
-    });
-    expect(button).toBeDisabled();
-    // 按钮和说明行显示同一句文案
-    expect(screen.getAllByText("autoUpdate.downloadingInline")).toHaveLength(2);
-
-    fireEvent.click(button);
-    expect(api.installUpdateAndRestart).not.toHaveBeenCalled();
-    expect(update.checkUpdate).not.toHaveBeenCalled();
+  it("opens our current release from release notes", async () => {
+    await renderAbout();
+    await userEvent.click(
+      screen.getByRole("button", { name: "settings.releaseNotes" }),
+    );
+    expect(api.openExternal).toHaveBeenCalledWith(
+      "https://github.com/AIAPIModels/AIAPIModelsSwitch/releases/tag/v4.0.62-aim.11",
+    );
   });
 
-  it("keeps the button clickable to install once an update is available", async () => {
+  it("opens our exact published tag without installing unsigned updates", async () => {
     update.hasUpdate = true;
     update.updateInfo = AVAILABLE;
     await renderAbout();
@@ -106,8 +98,10 @@ describe("AboutSection update button", () => {
     expect(button).toBeEnabled();
 
     await userEvent.click(button);
-    expect(api.installUpdateAndRestart).toHaveBeenCalledTimes(1);
-    expect(update.resetDismiss).toHaveBeenCalled();
+    expect(api.openExternal).toHaveBeenCalledWith(
+      "https://github.com/AIAPIModels/AIAPIModelsSwitch/releases/tag/v9.9.9",
+    );
+    expect(api.installUpdateAndRestart).not.toHaveBeenCalled();
   });
 
   it("disables the button while checking for updates", async () => {

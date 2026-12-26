@@ -80,7 +80,7 @@ vi.mock("@/components/providers/ProviderCard", () => ({
           edit
         </button>
         <button
-          data-testid={`duplicate-${provider.id}`}
+          data-testid={onDuplicate ? `duplicate-${provider.id}` : undefined}
           onClick={() => onDuplicate(provider)}
         >
           duplicate
@@ -232,7 +232,7 @@ describe("ProviderList Component", () => {
     expect(container.querySelectorAll(".border-dashed")).toHaveLength(3);
   });
 
-  it("should show empty state and trigger create callback when no providers exist", () => {
+  it("offers sign-in instead of manual creation and import in the empty state", () => {
     const handleCreate = vi.fn();
 
     renderWithQueryClient(
@@ -247,20 +247,13 @@ describe("ProviderList Component", () => {
     expect(
       screen.getByRole("heading", { name: "provider.noProviders" }),
     ).toBeInTheDocument();
-    // 页头已经有实心的「添加供应商」，空状态里的两个按钮都是描边
-    const importButton = screen.getByRole("button", {
-      name: "provider.importCurrent",
-    });
-    const addButton = screen.getByRole("button", {
-      name: "provider.addProvider",
-    });
-    for (const button of [importButton, addButton]) {
-      expect(button.className).toContain("border-border-strong");
-      expect(button.className).not.toContain("bg-action");
-    }
-
-    fireEvent.click(addButton);
-    expect(handleCreate).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByRole("button", {
+        name: /provider.importCurrent|provider.addProvider/,
+      }),
+    ).toBeNull();
+    expect(screen.getByText(/AIAPIModels/)).toBeInTheDocument();
+    expect(handleCreate).not.toHaveBeenCalled();
   });
 
   const serveOneUnreadableProvider = () =>
@@ -356,10 +349,10 @@ describe("ProviderList Component", () => {
     expect(mode.actions.switchDirect).toHaveBeenCalledWith(providerA);
 
     fireEvent.click(screen.getByTestId("edit-b"));
-    fireEvent.click(screen.getByTestId("duplicate-b"));
+    expect(screen.queryByTestId("duplicate-b")).toBeNull();
     fireEvent.click(screen.getByTestId("delete-a"));
     expect(handleEdit).toHaveBeenCalledWith(providerB);
-    expect(handleDuplicate).toHaveBeenCalledWith(providerB);
+    expect(handleDuplicate).not.toHaveBeenCalled();
     expect(handleDelete).toHaveBeenCalledWith(providerA);
     expect(useDragSortMock).toHaveBeenCalledWith(
       { a: providerA, b: providerB },
@@ -1561,7 +1554,9 @@ describe("ProviderList Component", () => {
     );
 
     await screen.findByText("mcode.empty.title");
-    expect(screen.getByText("mcode.empty.description")).toBeInTheDocument();
+    expect(
+      screen.queryByText("mcode.empty.description"),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByText("provider.noProvidersDescription"),
     ).not.toBeInTheDocument();
@@ -1569,8 +1564,8 @@ describe("ProviderList Component", () => {
       screen.queryByRole("button", { name: "provider.importCurrent" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "provider.addProvider" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: "provider.addProvider" }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows the signed-in DeepSeek account as an official card under Added", async () => {
@@ -1622,8 +1617,8 @@ describe("ProviderList Component", () => {
     );
 
     expect(
-      await screen.findByRole("button", { name: "provider.addProvider" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: "provider.addProvider" }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByTestId("dsh-account-card")).not.toBeInTheDocument();
   });
 });

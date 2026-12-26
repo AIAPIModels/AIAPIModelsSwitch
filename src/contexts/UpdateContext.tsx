@@ -216,7 +216,14 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(DISMISSED_VERSION_KEY);
   }, []);
 
-  // AIAPIModelsSwitch distributes updates via its download page.
+  // Check public release metadata once on startup. Offline startup stays quiet.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void checkUpdate().catch(() => {});
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [checkUpdate]);
+
   // 后端手里有下好的包，就算有更新：离线、或主窗口重建后联网检查还没成功，
   // 侧栏红点和关于页的安装按钮也要在（安装命令离线时会直接装缓存的包）
   const effectiveUpdateInfo: UpdateInfo | null =

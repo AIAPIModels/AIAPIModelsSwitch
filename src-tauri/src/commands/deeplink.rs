@@ -1,5 +1,5 @@
 use crate::deeplink::{
-    import_mcp_from_deeplink, import_prompt_from_deeplink, import_provider_from_deeplink,
+    import_mcp_from_deeplink, import_prompt_from_deeplink,
     import_skill_from_deeplink, DeepLinkImportRequest, PendingDeepLinkEntry,
 };
 use crate::error::AppError;
@@ -44,13 +44,7 @@ pub async fn import_from_deeplink_unified(
     log::info!("Importing {} resource from deep link", request.resource);
 
     match request.resource.as_str() {
-        "provider" => {
-            let provider_id = import_provider_from_deeplink(&state, request)?;
-            Ok(serde_json::json!({
-                "type": "provider",
-                "id": provider_id
-            }))
-        }
+        "provider" => Err("请通过 AIAPIModels 登录自动配置供应商".into()),
         "prompt" => {
             let prompt_id = import_prompt_from_deeplink(&state, request)?;
             Ok(serde_json::json!({

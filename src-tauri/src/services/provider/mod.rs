@@ -7664,6 +7664,9 @@ impl ProviderService {
         app_type: AppType,
         id: &str,
     ) -> Result<ProviderMutationResult, AppError> {
+        if id == crate::aiapimodels::DESKTOP_ID && matches!(app_type, AppType::Claude | AppType::Codex) {
+            return Err(AppError::Message("请从头像菜单退出 AIAPIModels 登录".into()));
+        }
         let _native_guard = lock_native_provider_operations(state, &app_type);
         // Guard the account-binding check and deletion with the same lock as card creation/edits.
         let _official_guard = if official_account_cards::auth_provider_for_app(&app_type).is_some()

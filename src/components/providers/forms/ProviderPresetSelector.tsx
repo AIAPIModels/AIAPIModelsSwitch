@@ -156,7 +156,7 @@ interface ProviderPresetSelectorProps {
  */
 export function ProviderPresetSelector({
   selectedPresetId,
-  presetEntries,
+  presetEntries: catalog,
   onPresetChange,
   onUniversalPresetSelect,
   onManageUniversalProviders,
@@ -164,6 +164,16 @@ export function ProviderPresetSelector({
   claudeOfficialBlocked,
 }: Readonly<ProviderPresetSelectorProps>) {
   const step = usePresetStep();
+  // 新增供应商的两步流程共用同一份目录（分类、全部、搜索及版本切换）。
+  // 独立表单仍可解析原有预设，已保存的供应商不受影响。
+  const inAddDialog = step !== null;
+  const presetEntries = useMemo(() => {
+    if (!inAddDialog) return catalog;
+    return catalog.filter(({ preset }) => {
+      const group = presetGroup(preset);
+      return group !== "thirdparty" && group !== "cloud" && group !== "local";
+    });
+  }, [catalog, inAddDialog]);
   const registerSelector = step?.registerSelector;
   useEffect(() => registerSelector?.(), [registerSelector]);
 

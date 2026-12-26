@@ -68,7 +68,7 @@ interface ProviderCardActionsProps {
   providerName: string;
   presentation: CardPresentation;
   onEdit: () => void;
-  onDelete: () => void;
+  onDelete?: () => void;
   onDuplicate?: () => void;
   onTest?: () => void;
   isTesting?: boolean;
@@ -227,21 +227,23 @@ export function ProviderCardActions({
               {t("provider.configureUsage")}
             </DropdownMenuItem>
           )}
-          {(onDuplicate || onTest || onConfigureUsage) && (
+          {onDelete && (onDuplicate || onTest || onConfigureUsage) && (
             <DropdownMenuSeparator />
           )}
-          <DropdownMenuItem
-            disabled={Boolean(presentation.deleteDisabledReason)}
-            onSelect={onDelete}
-            className="flex-col items-start gap-0.5 text-danger-text focus:text-danger-text"
-          >
-            {t("common.delete")}
-            {presentation.deleteDisabledReason && (
-              <span className="text-caption text-fg-3">
-                {presentation.deleteDisabledReason}
-              </span>
-            )}
-          </DropdownMenuItem>
+          {onDelete && (
+            <DropdownMenuItem
+              disabled={Boolean(presentation.deleteDisabledReason)}
+              onSelect={onDelete}
+              className="flex-col items-start gap-0.5 text-danger-text focus:text-danger-text"
+            >
+              {t("common.delete")}
+              {presentation.deleteDisabledReason && (
+                <span className="text-caption text-fg-3">
+                  {presentation.deleteDisabledReason}
+                </span>
+              )}
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

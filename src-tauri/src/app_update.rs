@@ -171,6 +171,9 @@ pub fn install_update(update: &Update, bytes: &[u8]) -> Result<(), String> {
 }
 
 pub fn build_updater(app: &AppHandle) -> Result<Updater, String> {
+    if !enabled() {
+        return Err("Use AIAPIModelsSwitch GitHub Releases to download updates".into());
+    }
     let builder = app.updater_builder();
     // Windows 上 updater 以 `msiexec /passive /promptrestart` 安装 MSI。passive 没有模态框、
     // 未指定重启选项时，安装目录里有文件被占用，Windows Installer 会不经确认直接重启系统

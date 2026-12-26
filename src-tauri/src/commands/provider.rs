@@ -89,6 +89,11 @@ pub async fn add_provider(
     #[allow(non_snake_case)] editorSave: Option<EditorSave>,
 ) -> Result<crate::services::provider::ProviderMutationResult, String> {
     let app_type = AppType::from_str(&app)?;
+    if !matches!(app_type, AppType::Claude | AppType::Codex)
+        || provider.id != crate::aiapimodels::DESKTOP_ID
+    {
+        return Err("请通过 AIAPIModels 登录自动配置供应商".into());
+    }
     let add_to_live = addToLive.unwrap_or(true);
     tauri::async_runtime::spawn_blocking(move || {
         let state = app_handle

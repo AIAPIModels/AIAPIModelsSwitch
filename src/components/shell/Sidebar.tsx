@@ -1,7 +1,6 @@
 import { useRef, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery } from "@tanstack/react-query";
-import { getVersion } from "@tauri-apps/api/app";
+import { SWITCH_VERSION } from "@/lib/updater";
 import {
   ArrowLeft,
   BookOpen,
@@ -722,11 +721,7 @@ function SettingsDirectory({
 }: DirectoryProps) {
   const { t } = useTranslation();
   const { hasUpdate } = useUpdate();
-  const { data: version } = useQuery({
-    queryKey: ["app-version"],
-    queryFn: () => getVersion(),
-    staleTime: Infinity,
-  });
+  const version = SWITCH_VERSION;
 
   return (
     <>

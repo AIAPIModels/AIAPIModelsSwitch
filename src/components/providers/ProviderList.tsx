@@ -17,13 +17,11 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Search, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { toast } from "@/lib/toast";
+import { useQuery } from "@tanstack/react-query";
 import type { OpenClawProviderConfig, Provider } from "@/types";
 import { getOpencodeDeclaredModels } from "@/components/providers/forms/helpers/opencodeFormUtils";
 import type { AppId } from "@/lib/api";
 import { providersApi } from "@/lib/api/providers";
-import { CLAUDE_DESKTOP_STATUS_QUERY_KEY } from "@/lib/query/queries";
 import {
   extractErrorMessage,
   translatePiProviderMutationError,
@@ -92,7 +90,7 @@ interface ProviderListProps {
   onRemoveFromConfig?: (provider: Provider) => void;
   onDisableOmo?: () => void;
   onDisableOmoSlim?: () => void;
-  onDuplicate: (provider: Provider) => void;
+  onDuplicate?: (provider: Provider) => void;
   onConfigureUsage?: (provider: Provider) => void;
   onOpenWebsite: (url: string) => void;
   onOpenTerminal?: (provider: Provider) => void;
@@ -122,11 +120,9 @@ export function ProviderList({
   onRemoveFromConfig,
   onDisableOmo,
   onDisableOmoSlim,
-  onDuplicate,
   onConfigureUsage,
   onOpenWebsite,
   onOpenTerminal,
-  onCreate,
   onSetAsDefault,
   switchMode,
   isLoading = false,
@@ -266,49 +262,6 @@ export function ProviderList({
     },
     [checkProvider],
   );
-
-  const queryClient = useQueryClient();
-  const importMutation = useMutation({
-    mutationFn: async (): Promise<boolean> => {
-      if (appId === "opencode") {
-        return (await providersApi.importOpenCodeFromLive()) > 0;
-      }
-      if (appId === "openclaw") {
-        return (await providersApi.importOpenClawFromLive()) > 0;
-      }
-      if (appId === "hermes") {
-        return (await providersApi.importHermesFromLive()) > 0;
-      }
-      if (appId === "zcode") {
-        return (await providersApi.importZCodeFromLive()) > 0;
-      }
-      if (appId === "claude-desktop") {
-        return (await providersApi.importClaudeDesktopFromClaude()) > 0;
-      }
-      return providersApi.importDefault(appId);
-    },
-    onSuccess: (imported) => {
-      if (imported) {
-        queryClient.invalidateQueries({ queryKey: ["providers", appId] });
-        if (appId === "claude-desktop") {
-          queryClient.invalidateQueries({
-            queryKey: CLAUDE_DESKTOP_STATUS_QUERY_KEY,
-          });
-        }
-        toast.success(t("provider.importCurrentDescription"));
-      } else {
-        toast.info(t("provider.noProviders"));
-      }
-    },
-    onError: (error: unknown) => {
-      // Tauri invoke 的 reject 值是后端序列化出的纯字符串而非 Error 对象，
-      // 取 .message 只会得到 undefined（空 toast）。
-      toast.error(extractErrorMessage(error) || t("settings.importFailed"));
-      // 导入失败前也可能已产生需要上屏的副作用：GrokBuild 官方登录态下点
-      // 导入，命令层会先补种官方条目、随后才因 live 不可导入而报错。
-      queryClient.invalidateQueries({ queryKey: ["providers", appId] });
-    },
-  });
 
   const [searchTerm, setSearchTerm] = useState("");
   const [innerSearchOpen, setInnerSearchOpen] = useState(false);
@@ -596,21 +549,7 @@ export function ProviderList({
         {piStateErrorNotice}
         {liveConfigErrorNotice}
         {unreadableNotice}
-        <ProviderEmptyState
-          appId={appId}
-          onCreate={appHas(appId, "piFamily") ? undefined : onCreate}
-          onImport={
-            appHas(appId, "piFamily") ||
-            appId === "mcode" ||
-            appId === "kimi" ||
-            appId === "qoder" ||
-            appId === "dsh" ||
-            appId === "workbuddy" ||
-            appId === "codebuddy"
-              ? undefined
-              : () => importMutation.mutate()
-          }
-        />
+        <ProviderEmptyState appId={appId} />
       </div>
     );
   }
@@ -636,7 +575,6 @@ export function ProviderList({
       isCurrent={isCurrentFor(provider)}
       onEdit={onEdit}
       onDelete={onDelete}
-      onDuplicate={onDuplicate}
       onConfigureUsage={
         onConfigureUsage ? (item) => onConfigureUsage(item) : () => undefined
       }
@@ -807,7 +745,7 @@ interface SortableProviderCardProps {
   isCurrent: boolean;
   onEdit: (provider: Provider) => void;
   onDelete: (provider: Provider) => void;
-  onDuplicate: (provider: Provider) => void;
+  onDuplicate?: (provider: Provider) => void;
   onConfigureUsage: (provider: Provider) => void;
   onOpenWebsite: (url: string) => void;
   onOpenTerminal?: (provider: Provider) => void;

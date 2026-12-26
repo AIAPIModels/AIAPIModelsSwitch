@@ -14,7 +14,6 @@ import {
   KeyRound,
   LayoutGrid,
   PanelLeft,
-  Plus,
   Route,
   Server,
   Settings,
@@ -34,7 +33,6 @@ export type TourAnchor =
   | "nav-apps"
   | "provider-card"
   | "provider-empty"
-  | "add-provider"
   | "mode-tabs"
   | "nav-mcp"
   | "nav-skills"
@@ -140,17 +138,10 @@ export const TOUR_STEPS: TourStep[] = [
       // 新装、还没有供应商：圈空列表内容区，说明如何添加第一家
       {
         groups: [["provider-empty"]],
-        bodyKeys: ["tutorial.providers.empty"],
+        bodyKeys: ["provider.noProviders"],
         calloutKey: null,
       },
     ],
-  },
-  {
-    id: "add",
-    icon: Plus,
-    titleKey: "tutorial.add.title",
-    bodyKeys: ["tutorial.add.body"],
-    targets: [{ groups: [["add-provider"]] }],
   },
   {
     id: "modes",

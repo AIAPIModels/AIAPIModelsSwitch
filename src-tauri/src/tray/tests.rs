@@ -2213,7 +2213,7 @@ fn top_level_order_is_open_apps_lightweight_website_quit() {
             "打开 AIAPIModelsSwitch",
             "---",
             "Claude Code · Kimi For Coding",
-            "Grok Build · 添加供应商…",
+            "打开 Grok Build 页面",
             "---",
             "轻量模式",
             "---",
@@ -2221,7 +2221,7 @@ fn top_level_order_is_open_apps_lightweight_website_quit() {
             "退出 AIAPIModelsSwitch",
         ]
     );
-    assert!(matches!(&menu[3], TrayEntry::Item { id, .. } if id == "nav:add:grokbuild"));
+    assert!(matches!(&menu[3], TrayEntry::Item { id, .. } if id == "nav:app:grokbuild"));
     assert!(matches!(&menu[8], TrayEntry::Item { id, .. } if id == "quit"));
 }
 
@@ -2851,14 +2851,7 @@ fn nav_ids_parse_into_navigation_requests() {
             ..Default::default()
         })
     );
-    assert_eq!(
-        parse_nav_id("nav:add:grokbuild"),
-        Some(TrayNavigation {
-            app: Some("grokbuild".to_string()),
-            intent: Some("add".to_string()),
-            ..Default::default()
-        })
-    );
+    assert_eq!(parse_nav_id("nav:add:grokbuild"), None);
     assert_eq!(
         parse_nav_id("nav:settings:routing"),
         Some(TrayNavigation {

@@ -565,7 +565,7 @@ pub(crate) fn prepare_account_card_removal(
     account_id: &str,
 ) -> Result<Vec<String>, AppError> {
     let db = &state.db;
-    let mut providers = db.get_provider_rows(app)?.readable;
+    let providers = db.get_provider_rows(app)?.readable;
     let removed: Vec<_> = providers
         .values()
         .filter(|card| bound_official_account_id(app, card).as_deref() == Some(account_id))
@@ -575,6 +575,18 @@ pub(crate) fn prepare_account_card_removal(
         return Ok(removed);
     }
 
+    release_provider_references(state, app, providers, &removed)?;
+    Ok(removed)
+}
+
+/// Caller holds the app switch lock. Release live and route references before deleting rows.
+pub(crate) fn release_provider_references(
+    state: &AppState,
+    app: &AppType,
+    mut providers: indexmap::IndexMap<String, Provider>,
+    removed: &[String],
+) -> Result<(), AppError> {
+    let db = &state.db;
     use crate::mode::{current, operation, state as mode};
     let store = crate::live::engine::DeviceStore::for_device();
     let direct = current::provider_for(db, app, current::Purpose::Direct)?;
@@ -612,7 +624,7 @@ pub(crate) fn prepare_account_card_removal(
             .map_err(AppError::Message)?;
         }
     }
-    for id in &removed {
+    for id in removed {
         if crate::mode::stack::is_member(app, id)? {
             tauri::async_runtime::block_on(crate::mode::controller::set_stack_member_holding_lock(
                 state, app, id, false,
@@ -620,7 +632,7 @@ pub(crate) fn prepare_account_card_removal(
             .map_err(|error| AppError::Message(error.message))?;
         }
     }
-    Ok(removed)
+    Ok(())
 }
 
 /// Hide bound cards whose credentials are not available on this device/current edition.

@@ -188,3 +188,21 @@ describe("ProviderCardActions — open terminal", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+it("does not offer delete or duplicate for the managed AIAPIModels connection", async () => {
+  render(
+    <ProviderCardActions
+      providerName="AIAPIModels"
+      presentation={{ buttons: [], chips: [] }}
+      onEdit={vi.fn()}
+      onTest={vi.fn()}
+    />,
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "providerCard.action.more" }),
+  );
+  const menu = await screen.findByRole("menu");
+  expect(menu).toHaveTextContent("provider.connectivityCheck");
+  expect(menu).not.toHaveTextContent("common.delete");
+  expect(menu).not.toHaveTextContent("provider.duplicate");
+});

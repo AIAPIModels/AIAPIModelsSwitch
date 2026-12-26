@@ -17,7 +17,6 @@ import {
   KeyRound,
   UserRound,
   MoreHorizontal,
-  Plus,
   Search,
 } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -33,7 +32,6 @@ import {
 import { providersQueryOptions, useProvidersQuery } from "@/lib/query/queries";
 import { useSettingsQuery } from "@/lib/query/settings";
 import { proxyKeys } from "@/lib/query/proxy";
-import { piApi } from "@/lib/api/pi";
 import { providersApi } from "@/lib/api/providers";
 import { settingsApi } from "@/lib/api/settings";
 import type { AppId, AuthCenterTarget, ProviderSwitchEvent } from "@/lib/api";
@@ -43,11 +41,9 @@ import {
   checkEnvConflicts,
 } from "@/lib/api/env";
 import { useProviderActions } from "@/hooks/useProviderActions";
-import { planDuplicateSortOrder } from "@/hooks/useDragSort";
 import { useCopilotVscodeSyncNotifications } from "@/hooks/useCopilotVscodeSyncStatus";
-import { openclawKeys, useOpenClawHealth } from "@/hooks/useOpenClaw";
-import { hermesKeys, useOpenHermesWebUI } from "@/hooks/useHermes";
-import { zcodeKeys } from "@/hooks/useZcode";
+import { useOpenClawHealth } from "@/hooks/useOpenClaw";
+import { useOpenHermesWebUI } from "@/hooks/useHermes";
 import { hermesApi } from "@/lib/api/hermes";
 import type { ProviderEditorSave } from "@/lib/api/providers";
 import { useProxyStatus } from "@/hooks/useProxyStatus";
@@ -70,12 +66,6 @@ import {
 } from "@/utils/errorUtils";
 import { isTextEditableTarget } from "@/utils/domUtils";
 import { setZoom, stepZoom } from "@/lib/interfacePrefs";
-import { deepClone } from "@/utils/deepClone";
-import { isOfficialAccount } from "@/utils/providerCapabilities";
-import {
-  COPILOT_PROVIDER_ID_MAX,
-  normalizeCopilotProviderId,
-} from "@/config/copilotConfig";
 import { isLinux, isMac, isWindows } from "@/lib/platform";
 import {
   APP_STORAGE_KEY,
@@ -100,10 +90,6 @@ import { WindowControls } from "@/components/shell/WindowControls";
 import { APP_DISPLAY_NAME, AppGlyph } from "@/components/shell/AppGlyph";
 import { ProfileSwitcher } from "@/components/profiles/ProfileSwitcher";
 import { ProviderList } from "@/components/providers/ProviderList";
-import {
-  hasOpencodeDefinition,
-  isNativeOpencodeConfig,
-} from "@/components/providers/forms/helpers/opencodeFormUtils";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { OpenTerminalDialog } from "@/components/providers/OpenTerminalDialog";
 import { discardUnsavedChanges, hasUnsavedChanges } from "@/lib/unsavedChanges";
@@ -143,7 +129,6 @@ import { DEFAULT_VISIBLE_APPS, orderAppIds } from "@/config/appConfig";
 import { qoderEdition, qoderToolId } from "@/config/qoder";
 import { DesktopAppRestartHost } from "@/components/shell/DesktopAppRestartHost";
 import { EditProviderHost } from "@/components/providers/EditProviderHost";
-import { preloadOnIdle } from "@/lib/preloadOnIdle";
 import { useCreateEditProviderStore } from "@/components/providers/editProviderStore";
 import {
   APP_IDS,
@@ -154,13 +139,6 @@ import {
 
 // Keep the provider page and event listeners ready at startup. Editors, charts
 // and secondary pages are loaded when the user first opens them.
-const loadAddProviderDialog = () =>
-  import("@/components/providers/AddProviderDialog");
-const AddProviderDialog = lazy(() =>
-  loadAddProviderDialog().then((m) => ({
-    default: m.AddProviderDialog,
-  })),
-);
 const SettingsPage = lazy(() =>
   import("@/components/settings/SettingsPage").then((m) => ({
     default: m.SettingsPage,
@@ -259,32 +237,77 @@ function App() {
     appHas(sharedFeatureApp, "prompts") ? sharedFeatureApp : "claude",
   );
   const [connecting, setConnecting] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
   const chinese = i18n.language.startsWith("zh");
+  async function refreshConnections() {
+    await Promise.all([
+      ...(["claude", "codex"] as const).map((app) =>
+        queryClient.invalidateQueries({
+          queryKey: ["providers", app],
+          refetchType: "all",
+        }),
+      ),
+      providersApi.updateTrayMenu().catch(() => {}),
+    ]);
+  }
+  async function logoutAIAPIModels() {
+    if (connecting) return;
+    setConnecting(true);
+    try {
+      const failed = await invoke<string[]>("aiapimodels_logout");
+      if (failed.length) {
+        toast.error(
+          chinese
+            ? `${failed.join("、")} 未能退出，请检查本机配置后重试`
+            : `Could not disconnect ${failed.join(", ")}. Check local settings and retry.`,
+        );
+      } else {
+        toast.success(
+          chinese
+            ? "已退出 AIAPIModels，请重启已连接的编程工具"
+            : "Signed out of AIAPIModels. Restart your connected coding tools.",
+        );
+      }
+    } catch {
+      toast.error(
+        chinese ? "退出失败，请重试" : "Sign-out failed. Please retry.",
+      );
+    } finally {
+      await refreshConnections();
+      setConfirmLogout(false);
+      setConnecting(false);
+    }
+  }
+
   async function connectAIAPIModels() {
     if (connecting || (activeApp !== "claude" && activeApp !== "codex")) return;
     setConnecting(true);
     try {
       const key = await invoke<string>("aiapimodels_login");
-      const id = "aiapimodels-desktop";
-      const existing = (await providersApi.getAll(activeApp))[id];
-      const provider: Provider = {
-        id,
-        name: "AIAPIModels",
-        category: "aggregator",
-        websiteUrl: "https://www.aiapimodels.com",
-        createdAt: existing?.createdAt ?? Date.now(),
-        settingsConfig:
-          activeApp === "claude"
-            ? {
-                env: {
-                  ANTHROPIC_AUTH_TOKEN: key,
-                  ANTHROPIC_BASE_URL: "https://api.aiapimodels.com",
-                  ANTHROPIC_MODEL: "claude-sonnet-5-5",
-                },
-              }
-            : {
-                auth: { OPENAI_API_KEY: key },
-                config: `model = "gpt-6.2-sol"
+      if (!key?.trim()) throw new Error("Missing API key");
+      const failed: string[] = [];
+      for (const app of ["claude", "codex"] as const) {
+        try {
+          const id = "aiapimodels-desktop";
+          const existing = (await providersApi.getAll(app))[id];
+          const provider: Provider = {
+            id,
+            name: "AIAPIModels",
+            category: "aggregator",
+            websiteUrl: "https://www.aiapimodels.com",
+            createdAt: existing?.createdAt ?? Date.now(),
+            settingsConfig:
+              app === "claude"
+                ? {
+                    env: {
+                      ANTHROPIC_AUTH_TOKEN: key,
+                      ANTHROPIC_BASE_URL: "https://api.aiapimodels.com",
+                      ANTHROPIC_MODEL: "claude-sonnet-5-5",
+                    },
+                  }
+                : {
+                    auth: { OPENAI_API_KEY: key },
+                    config: `model = "gpt-6.2-sol"
 model_provider = "aiapimodels"
 
 [model_providers.aiapimodels]
@@ -293,16 +316,29 @@ base_url = "https://api.aiapimodels.com/v1"
 wire_api = "responses"
 requires_openai_auth = true
 `,
-              },
-      };
-      if (existing) await providersApi.update(provider, activeApp);
-      else await providersApi.add(provider, activeApp);
-      const result = await providersApi.switch(id, activeApp);
-      await providersApi.updateTrayMenu().catch(() => {});
-      toast.success(
-        chinese ? "已切换到 AIAPIModels" : "Connected to AIAPIModels",
-      );
-      result.warnings?.forEach((message) => toast.warning(message));
+                  },
+          };
+          if (existing) await providersApi.update(provider, app);
+          else await providersApi.add(provider, app);
+          const result = await providersApi.switch(id, app);
+          result.warnings?.forEach((message) => toast.warning(message));
+        } catch {
+          failed.push(app === "claude" ? "Claude Code" : "Codex");
+        }
+      }
+      if (failed.length) {
+        toast.error(
+          chinese
+            ? `${failed.join("、")} 未能自动配置，请检查本机配置并重新授权`
+            : `Setup failed for ${failed.join(", ")}. Check local settings and reconnect.`,
+        );
+      } else {
+        toast.success(
+          chinese
+            ? "Claude Code 和 Codex 已切换到 AIAPIModels，请重启这两个工具"
+            : "Connected to AIAPIModels. Restart Claude Code and Codex.",
+        );
+      }
     } catch {
       toast.error(
         chinese
@@ -310,26 +346,17 @@ requires_openai_auth = true
           : "Check authorization and local settings, then retry.",
       );
     } finally {
+      await refreshConnections();
       setConnecting(false);
-      void refetch();
     }
   }
-  const [isAddOpen, setIsAddOpen] = useState(false);
-  const [hasOpenedAdd, setHasOpenedAdd] = useState(false);
   const [authScrollTarget, setAuthScrollTarget] =
     useState<AuthCenterTarget | null>(null);
-  useEffect(() => {
-    if (isAddOpen) setHasOpenedAdd(true);
-  }, [isAddOpen]);
   useEffect(() => {
     if (currentView !== "auth") {
       setAuthScrollTarget(null);
     }
   }, [currentView]);
-  const handleOpenAuthCenter = useCallback((target: AuthCenterTarget) => {
-    setAuthScrollTarget(target);
-    setCurrentView("auth");
-  }, []);
   // 供应商搜索面板：页头按钮和 ⌘F 都能打开；换应用或离开供应商页就收起
   const [providerSearchOpen, setProviderSearchOpen] = useState(false);
   const [connectionStatusSlot, setConnectionStatusSlot] =
@@ -338,14 +365,10 @@ requires_openai_auth = true
   useEffect(() => {
     setProviderSearchOpen(false);
   }, [activeApp, currentView]);
-  // 供应商页顶部正在看的那格（直连 / 路由 / 聚合），由 SwitchModePanel 报上来。打开新增、
-  // 编辑时记下当时那格（新增记在 formModeView，编辑随供应商记进 editProviderStore），
-  // 表单按它选布局：在聚合那格打开就是聚合的简化表单。
   const [providerModeView, setProviderModeView] = useState<{
     app: AppId;
     view: AppMode;
   } | null>(null);
-  const [formModeView, setFormModeView] = useState<AppMode>();
   const handleProviderModeViewChange = useCallback(
     (app: AppId, view: AppMode) => setProviderModeView({ app, view }),
     [],
@@ -437,8 +460,6 @@ requires_openai_auth = true
 
   // 正在编辑的供应商不放 App 的 state：开关编辑页时不让整个 App 和列表重渲染
   const editProviderStore = useCreateEditProviderStore();
-  // 新增页和编辑页共用的表单很大，启动后空闲时先拉好（编辑页在 EditProviderHost 里预取）
-  useEffect(() => preloadOnIdle(loadAddProviderDialog), []);
   const [usageProvider, setUsageProvider] = useState<Provider | null>(null);
   const [usageModalSession, setUsageModalSession] = useState(0);
   const openUsageScriptModal = useCallback((provider: Provider) => {
@@ -480,10 +501,6 @@ requires_openai_auth = true
   // 换了应用、新面板还没报上来时为 undefined：表单按应用实际生效的模式
   const currentModeView =
     providerModeView?.app === activeApp ? providerModeView.view : undefined;
-  const openAddProvider = (modeView: AppMode | undefined) => {
-    setFormModeView(modeView);
-    setIsAddOpen(true);
-  };
   const currentAppUsesProxy = modeAppId !== null;
   const isCurrentAppTakeoverActive = modeAppId
     ? takeoverStatus?.[modeAppId] || false
@@ -505,7 +522,6 @@ requires_openai_auth = true
   const { data: openclawHealthWarnings = [] } =
     useOpenClawHealth(isOpenClawView);
   const {
-    addProvider,
     updateProvider,
     switchProvider,
     deleteProvider,
@@ -1050,7 +1066,6 @@ requires_openai_auth = true
   // 添加 / 编辑 / 用量脚本面板只盖住内容区，侧栏还能点。离开当前页就把它们关掉：
   // 面板的 appId 跟着 activeApp 走，开着切应用会把 A 应用的供应商保存进 B 应用
   const closeProviderPanels = () => {
-    setIsAddOpen(false);
     editProviderStore.close();
     setUsageProvider(null);
   };
@@ -1119,8 +1134,6 @@ requires_openai_auth = true
       }
       if (!navigation.app) return;
       selectApp(navigation.app);
-      // 托盘先换应用：新应用那格还没报上来，按它实际生效的模式
-      if (navigation.intent === "add") openAddProvider(undefined);
       if (navigation.intent === "needsRoute" && navigation.providerId) {
         setTrayNeedsRoute({
           app: navigation.app,
@@ -1280,207 +1293,6 @@ requires_openai_auth = true
       }
     }
     setConfirmAction(null);
-  };
-
-  const generateUniqueProviderCopyKey = (
-    originalKey: string,
-    existingKeys: string[],
-  ): string => {
-    const baseKey = `${originalKey}-copy`;
-
-    if (!existingKeys.includes(baseKey)) {
-      return baseKey;
-    }
-
-    let counter = 2;
-    while (existingKeys.includes(`${baseKey}-${counter}`)) {
-      counter++;
-    }
-    return `${baseKey}-${counter}`;
-  };
-
-  const handleDuplicateProvider = async (provider: Provider) => {
-    // CodeBuddy's provider key is the model id sent upstream and is locked in
-    // the editor, so a "-copy" key would be an unusable model. Cards hide the
-    // action; this guards any other caller.
-    if (activeApp === "codebuddy") return;
-    if (
-      activeApp === "opencode" &&
-      provider.category !== "omo" &&
-      provider.category !== "omo-slim"
-    ) {
-      // A copy gets a new ID, so it cannot inherit a built-in definition.
-      // Native V2 declarations name their package in `package`, not `npm`.
-      const isNative = isNativeOpencodeConfig(
-        JSON.stringify(provider.settingsConfig),
-        provider.meta?.opencodeConfigFormat,
-      );
-      if (
-        !hasOpencodeDefinition(
-          provider.settingsConfig,
-          isNative ? "package" : "npm",
-        )
-      ) {
-        toast.error(
-          t(
-            isNative
-              ? "opencode.duplicateRequiresNativeDefinition"
-              : "opencode.duplicateRequiresDefinition",
-          ),
-        );
-        return;
-      }
-    }
-
-    const { newSortIndex, updates: sortUpdates } = planDuplicateSortOrder(
-      provider,
-      providers,
-      i18n.language ?? "",
-    );
-
-    const duplicatedProvider: Omit<Provider, "id" | "createdAt"> & {
-      providerKey?: string;
-      addToLive?: boolean;
-    } = {
-      name: `${provider.name} copy`,
-      settingsConfig: deepClone(provider.settingsConfig),
-      websiteUrl: provider.websiteUrl,
-      category: provider.category,
-      sortIndex: newSortIndex, // 复制原 sortIndex + 1
-      meta: provider.meta ? deepClone(provider.meta) : undefined,
-      icon: provider.icon,
-      iconColor: provider.iconColor,
-    };
-
-    if (
-      activeApp === "opencode" ||
-      activeApp === "openclaw" ||
-      activeApp === "hermes" ||
-      activeApp === "zcode" ||
-      activeApp === "pi" ||
-      activeApp === "omp"
-    ) {
-      let liveProviderIds: string[] = [];
-      try {
-        liveProviderIds =
-          activeApp === "opencode"
-            ? await queryClient.ensureQueryData({
-                queryKey: ["opencodeLiveProviderIds"],
-                queryFn: () => providersApi.getOpenCodeLiveProviderIds(),
-              })
-            : activeApp === "openclaw"
-              ? await queryClient.ensureQueryData({
-                  queryKey: openclawKeys.liveProviderIds,
-                  queryFn: () => providersApi.getOpenClawLiveProviderIds(),
-                })
-              : activeApp === "hermes"
-                ? await queryClient.ensureQueryData({
-                    queryKey: hermesKeys.liveProviderIds,
-                    queryFn: () => providersApi.getHermesLiveProviderIds(),
-                  })
-                : activeApp === "zcode"
-                  ? await queryClient.ensureQueryData({
-                      queryKey: zcodeKeys.liveProviderIds,
-                      queryFn: () => providersApi.getZCodeLiveProviderIds(),
-                    })
-                  : (
-                      await queryClient.ensureQueryData({
-                        queryKey: [activeApp, "currentState"],
-                        queryFn: () =>
-                          piApi.getCurrentState(
-                            activeApp === "omp" ? "omp" : "pi",
-                          ),
-                      })
-                    ).enabledProviderIds;
-      } catch (error) {
-        console.error(
-          "[App] Failed to load live provider IDs for duplication",
-          error,
-        );
-        const errorMessage = extractErrorMessage(error);
-        toast.error(
-          t("provider.duplicateLiveIdsLoadFailed", {
-            defaultValue: "读取配置中的供应商标识失败，请先修复配置后再试",
-          }) + (errorMessage ? `: ${errorMessage}` : ""),
-        );
-        return;
-      }
-      const existingKeys = Array.from(
-        new Set([...Object.keys(providers), ...liveProviderIds]),
-      );
-      duplicatedProvider.providerKey = generateUniqueProviderCopyKey(
-        provider.id,
-        existingKeys,
-      );
-      duplicatedProvider.addToLive = false;
-    } else if (
-      activeApp === "mcode" ||
-      activeApp === "dsh" ||
-      activeApp === "kimi"
-    ) {
-      // The MCode list already includes its live custom nodes; the backend
-      // rejects a key that MCode itself owns.
-      duplicatedProvider.providerKey = generateUniqueProviderCopyKey(
-        provider.id,
-        Object.keys(providers),
-      );
-      if (activeApp === "kimi") {
-        const models = duplicatedProvider.settingsConfig.models ?? {};
-        duplicatedProvider.settingsConfig.models = Object.fromEntries(
-          Object.entries(models).map(([key, value]) => [
-            `${duplicatedProvider.providerKey}/${key.startsWith(`${provider.id}/`) ? key.slice(provider.id.length + 1) : key}`,
-            {
-              ...(value as Record<string, unknown>),
-              provider: duplicatedProvider.providerKey,
-            },
-          ]),
-        );
-        duplicatedProvider.addToLive = false;
-      }
-    } else if (activeApp === "workbuddy") {
-      // WorkBuddy model IDs are unique across models.json, so a copy that kept
-      // the same models would collide; keep it out of the file until edited.
-      duplicatedProvider.providerKey = generateUniqueProviderCopyKey(
-        provider.id,
-        Object.keys(providers),
-      );
-      duplicatedProvider.addToLive = false;
-    } else if (activeApp === "agy") {
-      // Copy the launch profile without switching the global agy login.
-      duplicatedProvider.addToLive = false;
-    } else if (activeApp === "copilot") {
-      // 自带模型卡的 id 就是 providers.json 里的供应商名，副本另起一个；官方卡仍用随机 id。
-      // 副本都先不写进 providers.json（官方卡本来就不写）
-      if (!isOfficialAccount(activeApp, provider)) {
-        // 后端要求供应商名不超过 64 个字符：给「-copy-N」留出位置再截断
-        const base =
-          normalizeCopilotProviderId(provider.id).slice(
-            0,
-            COPILOT_PROVIDER_ID_MAX - "-copy-999".length,
-          ) || "copilot";
-        duplicatedProvider.providerKey = generateUniqueProviderCopyKey(
-          base,
-          Object.keys(providers),
-        );
-      }
-      duplicatedProvider.addToLive = false;
-    }
-
-    if (sortUpdates.length > 0) {
-      try {
-        await providersApi.updateSortOrder(sortUpdates, activeApp);
-      } catch (error) {
-        console.error("[App] Failed to update sort order", error);
-        toast.error(
-          t("provider.sortUpdateFailed", {
-            defaultValue: "排序更新失败",
-          }),
-        );
-        return; // 如果排序更新失败，不继续添加
-      }
-    }
-
-    await addProvider(duplicatedProvider);
   };
 
   const confirmActionMessage = useMemo(() => {
@@ -1675,17 +1487,6 @@ requires_openai_auth = true
                 </Button>
               </HoverTip>
             )}
-          {currentView === "providers" && (
-            <Button
-              variant="solid"
-              size="regular"
-              data-tour="add-provider"
-              onClick={() => openAddProvider(currentModeView)}
-            >
-              <Plus className="h-4 w-4" />
-              {t("provider.addProvider")}
-            </Button>
-          )}
           {currentView === "hermesMemory" && (
             <Suspense fallback={null}>
               <HermesMemorySaveButton />
@@ -1720,12 +1521,13 @@ requires_openai_auth = true
                     {chinese ? "管理 API 密钥" : "Manage API keys"}
                   </DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => void connectAIAPIModels()}>
-                    {linkedHere
-                      ? chinese
-                        ? "重新授权 / 切换账号"
-                        : "Reconnect / switch account"
-                      : (chinese ? "连接 " : "Connect ") +
-                        (activeApp === "claude" ? "Claude Code" : "Codex")}
+                    {chinese
+                      ? "重新授权 / 切换账号"
+                      : "Reconnect / switch account"}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => setConfirmLogout(true)}>
+                    {chinese ? "退出登录" : "Sign out"}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -1794,9 +1596,10 @@ requires_openai_auth = true
   const listCallbacks = {
     onEdit: (provider: Provider) =>
       editProviderStore.open(provider, currentModeView),
-    onDelete: (provider: Provider) =>
-      setConfirmAction({ provider, action: "delete" }),
-    onDuplicate: handleDuplicateProvider,
+    onDelete: (provider: Provider) => {
+      if (provider.id !== "aiapimodels-desktop")
+        setConfirmAction({ provider, action: "delete" });
+    },
     onConfigureUsage: openUsageScriptModal,
     onOpenWebsite: handleOpenWebsite,
     onOpenTerminal:
@@ -1807,7 +1610,6 @@ requires_openai_auth = true
       activeApp === "copilot"
         ? setTerminalProvider
         : undefined,
-    onCreate: () => openAddProvider(currentModeView),
     searchOpen: providerSearchOpen,
     onSearchOpenChange: setProviderSearchOpen,
   };
@@ -2153,17 +1955,6 @@ requires_openai_auth = true
       </div>
 
       <Suspense fallback={null}>
-        {(isAddOpen || hasOpenedAdd) && (
-          <AddProviderDialog
-            open={isAddOpen}
-            onOpenChange={setIsAddOpen}
-            appId={activeApp}
-            onSubmit={addProvider}
-            modeView={formModeView}
-            onOpenAuthCenter={handleOpenAuthCenter}
-          />
-        )}
-
         <EditProviderHost
           store={editProviderStore}
           appId={activeApp}
@@ -2192,6 +1983,20 @@ requires_openai_auth = true
         provider={terminalProvider}
         appId={activeApp}
         onClose={() => setTerminalProvider(null)}
+      />
+
+      <ConfirmDialog
+        isOpen={confirmLogout}
+        title={chinese ? "退出 AIAPIModels？" : "Sign out of AIAPIModels?"}
+        message={
+          chinese
+            ? "将移除本机 Claude Code 和 Codex 的 AIAPIModels 登录配置。正在使用该配置的工具会切回官方登录。官网登录和 API 密钥保留。"
+            : "Remove the AIAPIModels connection from Claude Code and Codex on this device. Tools using it will return to native sign-in. Your website session and API keys will remain active."
+        }
+        confirmText={chinese ? "退出登录" : "Sign out"}
+        pending={connecting}
+        onConfirm={() => void logoutAIAPIModels()}
+        onCancel={() => setConfirmLogout(false)}
       />
 
       <ConfirmDialog

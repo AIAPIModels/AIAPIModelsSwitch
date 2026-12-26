@@ -339,6 +339,7 @@ fn handle_deeplink_url(
     );
 
     let pending = match crate::deeplink::parse_deeplink_url(url_str) {
+        Ok(request) if request.resource == "provider" => return true,
         Ok(request) => {
             log::info!(
                 "✓ Successfully parsed deep link: resource={}, app={:?}, name={:?}",
@@ -666,18 +667,6 @@ pub fn run() {
 
             #[cfg(target_os = "windows")]
             set_windows_app_user_model_id(app.handle());
-
-            // 注册 Updater 插件（桌面端）；放在 logger 之后，确保失败可诊断。
-            #[cfg(desktop)]
-            {
-                if let Err(e) = app
-                    .handle()
-                    .plugin(tauri_plugin_updater::Builder::new().build())
-                {
-                    // 若配置不完整（如缺少 pubkey），跳过 Updater 而不中断应用
-                    log::warn!("初始化 Updater 插件失败，已跳过：{e}");
-                }
-            }
 
             // 注入 AppHandle 给 usage_events，让无 AppHandle 持有的写日志路径
             // 也能向前端推送 `usage-log-recorded`。
@@ -1653,6 +1642,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             aiapimodels::aiapimodels_login,
+            aiapimodels::aiapimodels_logout,
             commands::get_providers,
             commands::get_unreadable_providers,
             commands::get_current_provider,

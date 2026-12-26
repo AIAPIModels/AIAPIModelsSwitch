@@ -25,6 +25,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       CARGO_PROFILE_RELEASE_LTO: "false"
+      VITE_SWITCH_TAG: ${{ github.ref_name }}
       TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v4

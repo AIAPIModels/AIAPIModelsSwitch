@@ -1,3 +1,4 @@
+import { RELEASES_URL } from "./updater";
 import { compareVersions } from "@/lib/version";
 
 /**
@@ -88,12 +89,10 @@ export function resolveWhatsNewLanguage(language: string): WhatsNewLanguage {
     : "en";
 }
 
-/** 官网更新日志：不带版本是列表页。官网只有 zh / en / ja，繁中用简中页面 */
+/** 上游摘要的版本不对应本仓库标签，统一打开本发行版的版本列表。 */
 export function changelogUrl(
-  language: WhatsNewLanguage,
-  version?: string,
+  _language: WhatsNewLanguage,
+  _version?: string,
 ): string {
-  const siteLanguage = language === "zh-TW" ? "zh" : language;
-  const base = `https://ccswitch.io/${siteLanguage}/changelog`;
-  return version ? `${base}/${version}` : base;
+  return RELEASES_URL;
 }

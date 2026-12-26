@@ -289,8 +289,8 @@ describe("OnboardingTour", () => {
   };
 
   it("drops the previous highlight when the next step has nothing to point at", () => {
-    // 加供应商按钮在、模式切换不在（如 OpenCode）：模式那一步不能还圈着按钮
-    addAnchor("add-provider", {
+    // 供应商卡片在、模式切换不在（如 OpenCode）：模式那一步不能还圈着按钮
+    addAnchor("provider-card", {
       top: 10,
       left: 600,
       right: 700,
@@ -299,7 +299,7 @@ describe("OnboardingTour", () => {
       height: 30,
     });
     render(<OnboardingTour open onClose={vi.fn()} />);
-    goTo("add");
+    goTo("providers");
     expect(spotlight().style.width).toBe("112px");
 
     next();
@@ -339,7 +339,7 @@ describe("OnboardingTour", () => {
     });
     const { unmount } = render(<OnboardingTour open onClose={vi.fn()} />);
     goTo("providers");
-    expect(screen.getByText("tutorial.providers.empty")).toBeInTheDocument();
+    expect(screen.getByText("provider.noProviders")).toBeInTheDocument();
     expect(
       screen.queryByText("tutorial.providers.body"),
     ).not.toBeInTheDocument();
@@ -362,9 +362,7 @@ describe("OnboardingTour", () => {
     goTo("providers");
     expect(screen.getByText("tutorial.providers.body")).toBeInTheDocument();
     expect(screen.getByText("firstRunNotice.bodyOfficial")).toBeInTheDocument();
-    expect(
-      screen.queryByText("tutorial.providers.empty"),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText("provider.noProviders")).not.toBeInTheDocument();
     expect(spotlight().style.top).toBe("114px");
   });
 
@@ -398,7 +396,7 @@ describe("OnboardingTour", () => {
   it("allows skipping via the header skip button on any step", () => {
     const onClose = vi.fn();
     render(<OnboardingTour open onClose={onClose} />);
-    goTo("add");
+    goTo("providers");
     fireEvent.click(screen.getByRole("button", { name: "tutorial.skip" }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
