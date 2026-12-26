@@ -1,0 +1,85 @@
+name: Desktop release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: x86_64-apple-darwin
+            bundles: app
+          - os: macos-15
+            target: aarch64-apple-darwin
+            bundles: app
+          - os: windows-2022
+            target: x86_64-pc-windows-msvc
+            bundles: msi
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bundles: deb,rpm
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf rpm
+      - run: rustup target add ${{ matrix.target }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} -- --locked
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir out
+          folder="src-tauri/target/$TARGET/release/bundle"
+          case "$RUNNER_OS" in
+            macOS)
+              arch=Intel
+              cpu=x86_64
+              if [[ "$TARGET" == aarch64-* ]]; then arch=ARM64; cpu=arm64; fi
+              lipo -verify_arch "$cpu" "$folder/macos/AIAPIModelsSwitch.app/Contents/MacOS/cc-switch"
+              bash package.sh "$folder/macos/AIAPIModelsSwitch.app" "$PWD/out/AIAPIModelsSwitch-macOS-$arch.zip" ;;
+            Windows)
+              cp "$folder"/msi/*.msi out/AIAPIModelsSwitch-Windows-x64.msi ;;
+            Linux)
+              cp "$folder"/deb/*.deb out/AIAPIModelsSwitch-Linux-x64.deb
+              cp "$folder"/rpm/*.rpm out/AIAPIModelsSwitch-Linux-x64.rpm
+              dpkg-deb --info out/*.deb
+              rpm -qip out/*.rpm ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: out/*
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - working-directory: out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum AIAPIModelsSwitch-* > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "AIAPIModelsSwitch $GITHUB_REF_NAME" --notes "Intel and Apple Silicon Mac (12+, ad hoc signed, not notarized), Windows x64 (unsigned MSI), Linux x64 (DEB/RPM). Setup guide: https://www.aiapimodels.com/cc-switch" AIAPIModelsSwitch-* SHA256SUMS
