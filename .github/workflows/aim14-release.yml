@@ -1,0 +1,65 @@
+name: Complete aim.14 desktop release
+on:
+  push:
+    branches: ['release/aim-14-packaging']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'AIAPIModels/AIAPIModelsSwitch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify release tag, build archives and Intel Mac package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v4.0.62-aim.14
+          sha=1197695538fc330065629dc06b0ad6a6ebc70e29
+          run=52032176320
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$sha"
+          test "$(gh api "repos/$GH_REPO/actions/runs/$run" --jq .head_sha)" = "$sha"
+          mkdir out
+          cp mac-installers/AIAPIModelsSwitch-macOS-Intel.zip out/
+          cd out
+          echo "cf5fbd16f613c85fd272199ed480097879d5a45ece2f6d4b990733cfb8eb3c3e  AIAPIModelsSwitch-macOS-Intel.zip" | sha256sum -c -
+          download_archive() {
+            local id="$1" digest="$2" archive="../$1.zip"
+            test "$(gh api "repos/$GH_REPO/actions/artifacts/$id" --jq .workflow_run.id)" = "$run"
+            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "$archive"
+            echo "$digest  $archive" | sha256sum -c -
+            shift 2
+            for name in "$@"; do
+              unzip -p "$archive" "AIAPIModelsSwitch-$name" > "AIAPIModelsSwitch-$name"
+              test -s "AIAPIModelsSwitch-$name"
+            done
+          }
+          download_archive 17945587132 860563cbf75e3a702950820115caee739e280f33c75a88eaddfa655fdff3c083 macOS-ARM64.zip
+          download_archive 17945720830 c6b424ee7e6bd7d19c0c2be03e68f85d4f1969b7b23aae2a1c3f27650ad46d74 Linux-x64.deb Linux-x64.rpm
+          download_archive 17944857834 76b8cff719e517a192c09d79fbb6dc4b99a823893bb13a49b551941c3f1c32fa Windows-x64.msi
+          for zip in *.zip; do
+            unzip -tq "$zip"
+            unzip -p "$zip" AIAPIModelsSwitch.app/Contents/Resources/icon.icns | cmp - ../src-tauri/icons/icon.icns
+            unzip -p "$zip" AIAPIModelsSwitch.app/Contents/MacOS/cc-switch > ../mac-app
+            file ../mac-app
+            case "$zip" in
+              *Intel.zip) file ../mac-app | grep -q x86_64 ;;
+              *ARM64.zip) file ../mac-app | grep -qi arm64 ;;
+            esac
+          done
+          dpkg-deb --info AIAPIModelsSwitch-Linux-x64.deb
+          test "$(head -c 4 AIAPIModelsSwitch-Linux-x64.rpm | od -An -tx1 | tr -d ' ')" = edabeedb
+          test "$(head -c 8 AIAPIModelsSwitch-Windows-x64.msi | od -An -tx1 | tr -d ' ')" = d0cf11e0a1b11ae1
+          sha256sum AIAPIModelsSwitch-* > SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" -eq 5
+          sha256sum -c SHA256SUMS
+          gh release create "$tag" --verify-tag --latest --title "AIAPIModelsSwitch $tag" --notes "修复 Codex 切换后旧会话仍连接原服务商的问题。请先完全退出 Codex，在 Switch 的 Codex 页面选中 AIAPIModels，点击「让旧会话跟随切换」→「备份并启用」。等待本机迁移完成，重启 Codex。续聊会把聊天上下文发送给当前服务商。
+
+          Resume existing Codex chats on the selected provider. Quit Codex, select AIAPIModels in Switch, then choose Switch existing chats → Back up and enable. Restart Codex after migration. Resuming sends chat context to the selected provider.
+
+          Mac 12+ (ad hoc signed, not notarized), Windows x64 (unsigned MSI), Linux x64 (DEB/RPM). https://www.aiapimodels.com/cc-switch" AIAPIModelsSwitch-* SHA256SUMS
