@@ -695,7 +695,15 @@ pub(crate) fn plan(
                     id,
                     table,
                     auth: kind,
-                } if id == ROUTE_ID => (RouteWrite::Custom(table.clone()), Some(*kind), auth),
+                } if id == ROUTE_ID
+                    || (id == "aiapimodels"
+                        && crate::aiapimodels::managed(&AppType::Codex, provider)
+                        && crate::settings::unify_codex_session_history()
+                        && table.get("base_url").and_then(Item::as_str)
+                            == Some("https://api.aiapimodels.com/v1")) =>
+                {
+                    (RouteWrite::Custom(table.clone()), Some(*kind), auth)
+                }
                 // 用户自己起的 id：选路和表都用它，旧会话和新会话留在同一组。
                 Route::Custom {
                     id,

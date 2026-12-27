@@ -239,6 +239,36 @@ function App() {
     appHas(sharedFeatureApp, "prompts") ? sharedFeatureApp : "claude",
   );
   const [connecting, setConnecting] = useState(false);
+  const [confirmHistory, setConfirmHistory] = useState(false);
+  const [savingHistory, setSavingHistory] = useState(false);
+  async function enableHistory() {
+    setSavingHistory(true);
+    try {
+      toast.info(
+        chinese
+          ? "正在检查和备份旧会话，请等待迁移完成后重启 Codex。"
+          : "Checking and backing up chats. Restart Codex when migration finishes.",
+      );
+      const current = await settingsApi.get();
+      if (
+        !(await settingsApi.save({
+          ...current,
+          unifyCodexSessionHistory: true,
+          unifyCodexMigrateExisting: true,
+        }))
+      )
+        throw new Error("Settings not saved");
+      setConfirmHistory(false);
+      await queryClient.invalidateQueries({ queryKey: ["settings"] });
+    } catch (error) {
+      toast.error(
+        extractErrorMessage(error) ||
+          (chinese ? "启用失败" : "Could not enable shared history"),
+      );
+    } finally {
+      setSavingHistory(false);
+    }
+  }
   const [confirmLogout, setConfirmLogout] = useState(false);
   const chinese = i18n.language.startsWith("zh");
   async function refreshConnections() {
@@ -1894,6 +1924,25 @@ function App() {
           id="content-area"
           className="relative isolate flex min-w-0 flex-1 flex-col overflow-hidden bg-app"
         >
+          {activeApp === "codex" &&
+            isAppPage(currentView) &&
+            linkedApps.includes("codex") &&
+            settingsData &&
+            (!settingsData.unifyCodexSessionHistory ||
+              !settingsData.unifyCodexMigrateExisting) &&
+            (currentProviderId === "aiapimodels-desktop" ||
+              currentProviderId === "codex-official") && (
+              <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-2 text-sm">
+                <span>
+                  {chinese
+                    ? "旧会话可能仍连接原来的服务商。"
+                    : "Existing chats may still use the previous provider."}
+                </span>
+                <Button variant="quiet" onClick={() => setConfirmHistory(true)}>
+                  {chinese ? "让旧会话跟随切换" : "Switch existing chats"}
+                </Button>
+              </div>
+            )}
           {showEnvBanner && envConflicts.length > 0 && (
             <EnvWarningBanner
               conflicts={envConflicts}
@@ -1967,6 +2016,22 @@ function App() {
         onClose={() => setTerminalProvider(null)}
       />
 
+      <ConfirmDialog
+        isOpen={confirmHistory}
+        variant="info"
+        title={
+          chinese ? "让 Codex 旧会话跟随切换？" : "Switch existing Codex chats?"
+        }
+        message={
+          chinese
+            ? "请先退出 Codex。Switch 会在本机备份并迁移 OpenAI 和 AIAPIModels 会话的服务商标识。以后续聊时，聊天上下文会发给当前选中的服务商。部分加密推理内容可能无法跨服务商读取。"
+            : "Quit Codex first. Switch backs up and updates provider IDs for OpenAI and AIAPIModels chats locally. Resuming sends chat context to the selected provider. Some encrypted reasoning may be unreadable across providers."
+        }
+        confirmText={chinese ? "备份并启用" : "Back up and enable"}
+        pending={savingHistory}
+        onConfirm={() => void enableHistory()}
+        onCancel={() => setConfirmHistory(false)}
+      />
       <ConfirmDialog
         isOpen={confirmLogout}
         title={chinese ? "退出 AIAPIModels？" : "Sign out of AIAPIModels?"}

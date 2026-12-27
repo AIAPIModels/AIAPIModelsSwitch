@@ -238,12 +238,24 @@ pub fn maybe_migrate_codex_official_history_to_unified_bucket(
             ..Default::default()
         });
     }
-    match crate::codex_state_db::count_threads_with_model_provider(
-        &codex_dir,
-        &config_text,
-        OFFICIAL_OPENAI_CODEX_MODEL_PROVIDER_ID,
-    ) {
-        Some(0) => {
+    // Keep Switch's previous named route out of the official restore ledger.
+    // Never touch a user-defined route pointing to another endpoint.
+    let doc = config_text.parse::<DocumentMut>().ok();
+    let aim = |id: &str| {
+        doc.as_ref()?
+            .get("model_providers")?
+            .get(id)?
+            .get("base_url")?
+            .as_str()
+    };
+    let endpoint = Some("https://api.aiapimodels.com/v1");
+    let include_aim = (aim("custom") == endpoint || aim("aiapimodels") == endpoint)
+        && aim("aiapimodels").is_none_or(|url| Some(url) == endpoint);
+    let count =
+        |id| crate::codex_state_db::count_threads_with_model_provider(&codex_dir, &config_text, id);
+    let pending_aim = include_aim && count("aiapimodels") != Some(0);
+    match count(OFFICIAL_OPENAI_CODEX_MODEL_PROVIDER_ID) {
+        Some(0) if !pending_aim => {
             return Ok(CodexHistoryProviderBucketMigrationOutcome {
                 skipped_reason: Some("nothing_to_migrate".to_string()),
                 ..Default::default()
@@ -272,6 +284,16 @@ pub fn maybe_migrate_codex_official_history_to_unified_bucket(
     // 备份代际记录来源目录，restore 据此只取当前目录的账本。
     write_backup_generation_meta(&backup_root, &codex_dir_key)?;
 
+    let mut source_provider_ids = source_provider_ids;
+    let (mut migrated_jsonl_files, mut migrated_state_rows) =
+        (migrated_jsonl_files, migrated_state_rows);
+    if pending_aim {
+        let previous = BTreeSet::from(["aiapimodels".to_owned()]);
+        let backup = migration_backup_root("codex-aiapimodels-history-v1");
+        migrated_jsonl_files += migrate_codex_jsonl_files(&codex_dir, &previous, &backup)?;
+        migrated_state_rows += migrate_codex_state_dbs(&codex_dir, &previous, &backup)?;
+        source_provider_ids.extend(previous);
+    }
     let outcome = CodexHistoryProviderBucketMigrationOutcome {
         source_provider_ids: source_provider_ids.into_iter().collect(),
         migrated_jsonl_files,
@@ -356,6 +378,7 @@ fn codex_history_split_hint_for(
 ) -> Option<CodexHistorySplitHint> {
     let is_managed = |bucket: &str| {
         bucket == OFFICIAL_OPENAI_CODEX_MODEL_PROVIDER_ID
+            || bucket == "aiapimodels"
             || bucket == CC_SWITCH_CODEX_MODEL_PROVIDER_ID
     };
     let current_bucket = codex_config_text_history_bucket(config_text)?;

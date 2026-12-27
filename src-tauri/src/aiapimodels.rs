@@ -321,6 +321,82 @@ mod tests {
 
     #[test]
     #[serial_test::serial]
+    fn aiapimodels_old_threads_follow_both_routes() {
+        let home = crate::test_support::TestHome::new();
+        let state = AppState::new(Arc::new(Database::memory().unwrap()));
+        state.db.init_default_official_providers().unwrap();
+        configure(&state, &AppType::Codex, "test-switch-key", true).unwrap();
+        let read = || {
+            crate::codex_config::read_codex_config_text()
+                .unwrap()
+                .parse::<toml_edit::DocumentMut>()
+                .unwrap()
+        };
+        assert_eq!(read()["model_provider"].as_str(), Some("aiapimodels"));
+        let mut settings = crate::settings::get_settings();
+        settings.unify_codex_session_history = true;
+        settings.unify_codex_migrate_existing = Some(true);
+        crate::settings::update_settings(settings).unwrap();
+        crate::services::provider::reapply_current_codex_official_live(&state).unwrap();
+        let check = || {
+            let doc = read();
+            assert_eq!(doc["model_provider"].as_str(), Some("custom"));
+            assert_eq!(
+                doc["model_providers"]["custom"]["base_url"].as_str(),
+                Some("https://api.aiapimodels.com/v1")
+            );
+        };
+        check();
+        let dir = home.path().join(".codex");
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let db = rusqlite::Connection::open(dir.join("state_5.sqlite")).unwrap();
+        db.execute_batch("create table threads(id text primary key,model_provider text)")
+            .unwrap();
+        for id in ["openai", "aiapimodels", "other"] {
+            db.execute("insert into threads values (?1,?1)", [id])
+                .unwrap();
+            let line = json!({"type":"session_meta","payload":{"id":id,"model_provider":id}});
+            std::fs::write(
+                dir.join(format!("sessions/rollout-{id}.jsonl")),
+                format!("{line}\nkeep\n"),
+            )
+            .unwrap();
+        }
+        crate::codex_history_migration::maybe_migrate_codex_official_history_to_unified_bucket()
+            .unwrap();
+        for id in ["openai", "aiapimodels", "other"] {
+            let expected = if id == "other" { id } else { "custom" };
+            assert_eq!(
+                db.query_row(
+                    "select model_provider from threads where id=?1",
+                    [id],
+                    |r| r.get::<_, String>(0)
+                )
+                .unwrap(),
+                expected
+            );
+            let text =
+                std::fs::read_to_string(dir.join(format!("sessions/rollout-{id}.jsonl"))).unwrap();
+            assert!(text.ends_with("\nkeep\n"));
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(text.lines().next().unwrap()).unwrap()
+                    ["payload"]["model_provider"],
+                expected
+            );
+        }
+        ProviderService::switch(&state, AppType::Codex, "codex-official").unwrap();
+        let doc = read();
+        assert_eq!(doc["model_provider"].as_str(), Some("custom"));
+        assert!(!doc["model_providers"]["custom"]
+            .to_string()
+            .contains("test-switch-key"));
+        ProviderService::switch(&state, AppType::Codex, DESKTOP_ID).unwrap();
+        check();
+        disconnect(&state, &AppType::Codex).unwrap();
+        assert!(!read().to_string().contains("test-switch-key"));
+    }
+    #[test]
+    #[serial_test::serial]
     fn aiapimodels_logout_clears_live_keys_and_preserves_other_cards() {
         let _home = crate::test_support::TestHome::new();
         let state = AppState::new(Arc::new(Database::memory().unwrap()));

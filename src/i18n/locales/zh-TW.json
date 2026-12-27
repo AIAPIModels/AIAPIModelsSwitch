@@ -398,6 +398,7 @@
     "proxyOfficialWarning": "目前供應商 {{name}} 是官方供應商，建議切換至第三方供應商後再使用本地路由",
     "proxyLoopbackHijacked": "{{app}} 發往本地路由 {{origin}} 的請求會被系統代理接走，{{app}} 會回報 502 錯誤。請在代理工具裡讓本機位址直連（例如在 Clash 規則最前面加上 IP-CIDR,127.0.0.0/8,DIRECT,no-resolve），改完後徹底結束 {{app}} 再重新開啟。",
     "codexHistorySplit": {
+      "noPending": "沒有待遷移的會話，請重新啟動 Codex 使用目前的供應商。",
       "hint": "之前在{{previous}}下的 {{count}} 個會話不會跟著換到新供應商。想讓它們一起切換，可在設定裡開啟「統一 Codex 會話歷史」",
       "officialBucket": "官方訂閱",
       "thirdPartyBucket": "第三方供應商",

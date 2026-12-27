@@ -115,8 +115,11 @@ pub async fn save_settings(
 ) -> Result<bool, String> {
     let existing = crate::settings::get_settings();
     let merged = merge_settings_for_save(settings, &existing);
-    let unify_codex_changed =
-        merged.unify_codex_session_history != existing.unify_codex_session_history;
+    let unify_codex_changed = merged.unify_codex_session_history
+        != existing.unify_codex_session_history
+        || (merged.unify_codex_session_history
+            && merged.unify_codex_migrate_existing == Some(true)
+            && existing.unify_codex_migrate_existing != Some(true));
     let unify_codex_enabled = merged.unify_codex_session_history;
     // 经典子 agent 开关、聚合子 agent 模型/强度和聚合自动审批模型都只影响 Stack 模式下
     // 写给 Codex 的内容。
@@ -281,8 +284,10 @@ pub async fn save_settings(
                 let finished = match crate::codex_history_migration::maybe_migrate_codex_official_history_to_unified_bucket() {
                     Ok(outcome) => {
                         if let Some(reason) = outcome.skipped_reason {
-                            log::debug!("○ Codex official history unify migration skipped: {reason}");
-                            None
+                            Some(CodexUnifyMigrationFinished {
+                                migrated_state_rows: 0, migrated_jsonl_files: 0,
+                                error: (reason == "live_not_unified").then(|| "Codex configuration is not using the shared provider".to_owned()),
+                            })
                         } else {
                             log::info!(
                                 "✓ Codex official history unify migration completed: jsonl_files={}, state_rows={}",

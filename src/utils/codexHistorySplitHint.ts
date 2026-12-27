@@ -32,7 +32,15 @@ export function showCodexUnifyMigrationFinished(
   }
   // state DB 读不到时只剩 jsonl 的计数
   const count = payload.migratedStateRows || payload.migratedJsonlFiles;
-  if (count <= 0) return;
+  if (count <= 0) {
+    toast.info(
+      t("notifications.codexHistorySplit.noPending", {
+        defaultValue:
+          "No chats pending. Restart Codex to use the selected provider.",
+      }),
+    );
+    return;
+  }
   showDesktopRestartableToast({
     app: "codex",
     message: t("notifications.codexHistorySplit.migrationFinished", {

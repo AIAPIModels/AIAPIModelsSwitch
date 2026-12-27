@@ -11,6 +11,7 @@
 - 本项目与 CC Switch 共用本地配置。请先备份配置并退出原版，Linux 的安装路径可能与原版冲突。
 - 在任意应用页或设置页点右上角「登录 AIAPIModels」，在浏览器确认授权。客户端使用同一把密钥和各应用对应的接口。请重启已打开的工具。API 使用按账户费率计费。
 - Claude Code 和 Codex 会自动切换到 AIAPIModels。检测到 Claude Desktop、Grok Build 或 Antigravity 时也会切换。
+- Codex 旧会话报 401 时，先完全退出 Codex。在 Switch 的 Codex 页面选择 AIAPIModels，点「让旧会话跟随切换」→「备份并启用」。完成后再打开 Codex，以后切换服务商后也请重启 Codex。备份保存在本机 ~/.cc-switch/backups。续聊会把上下文发送给当前服务商，部分加密推理内容无法跨服务商读取。
 - OpenCode、OpenClaw、Hermes、Pi、MiniMax Code、Kimi Code、DeepSeek Harness、Oh My Pi、Copilot CLI、WorkBuddy、CodeBuddy、ZCode、Qoder 支持多供应商。检测到这些应用后会写入 AIAPIModels 配置，在工具内选择对应模型即可使用。
 - 其余未检测到的兼容应用只在 Switch 内准备好配置。升级旧版本或安装新工具后，点头像 →「重新授权 / 同步应用」。Gemini CLI 需要原生 Gemini 接口，暂不写入密钥。
 - 点头像 →「退出登录」并确认，移除本机各应用的 AIAPIModels 登录配置，然后重启相关应用。官网会话和密钥保留。如有应用退出失败，请检查其默认模型、配置文件和写入权限后重试。

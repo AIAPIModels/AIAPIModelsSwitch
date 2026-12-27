@@ -398,6 +398,7 @@
     "proxyOfficialWarning": "Mevcut sağlayıcı {{name}} resmidir. Yerel yönlendirmeyi kullanmadan önce üçüncü taraf bir sağlayıcıya geçmeyi düşünün.",
     "proxyLoopbackHijacked": "{{app}} uygulamasının {{origin}} yerel yönlendirmesine gönderdiği istekler sistem proxy'si tarafından yakalanacak ve {{app}} 502 hatası verecek. Proxy aracınızda yerel geri döngü adreslerinin doğrudan bağlanmasını sağlayın (örneğin Clash kurallarınızın en üstüne IP-CIDR,127.0.0.0/8,DIRECT,no-resolve ekleyin), ardından {{app}} uygulamasından tamamen çıkıp yeniden açın.",
     "codexHistorySplit": {
+      "noPending": "Taşınacak sohbet yok. Seçilen sağlayıcıyı kullanmak için Codex’i yeniden başlatın.",
       "hint": "{{previous}} altındaki {{count}} oturum yeni sağlayıcıya geçmez. Onların da geçmesi için Ayarlar'da \"Birleşik Codex oturum geçmişi\" seçeneğini açın",
       "officialBucket": "resmî abonelik",
       "thirdPartyBucket": "üçüncü taraf sağlayıcılar",

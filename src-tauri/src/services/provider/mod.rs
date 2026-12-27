@@ -101,7 +101,9 @@ pub fn reapply_current_codex_official_live(state: &AppState) -> Result<bool, App
     let Some(provider) = providers.get(&current_id)? else {
         return Ok(false);
     };
-    if !codex_direct::is_official(provider) {
+    if !codex_direct::is_official(provider)
+        && !crate::aiapimodels::managed(&AppType::Codex, provider)
+    {
         return Ok(false);
     }
     if crate::mode::current::is_proxy(&AppType::Codex) {

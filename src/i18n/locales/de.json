@@ -398,6 +398,7 @@
     "proxyOfficialWarning": "Der aktuelle Anbieter {{name}} ist offiziell. Erwägen Sie den Wechsel zu einem Drittanbieter, bevor Sie das lokale Routing verwenden.",
     "proxyLoopbackHijacked": "Anfragen von {{app}} an die lokale Route {{origin}} werden vom System-Proxy abgefangen, sodass {{app}} mit 502-Fehlern fehlschlägt. Lassen Sie Loopback-Adressen in Ihrem Proxy-Tool direkt verbinden (fügen Sie z. B. IP-CIDR,127.0.0.0/8,DIRECT,no-resolve ganz oben in Ihre Clash-Regeln ein) und beenden Sie {{app}} dann vollständig und öffnen Sie es erneut.",
     "codexHistorySplit": {
+      "noPending": "Keine ausstehenden Chats. Starte Codex neu, um den ausgewählten Anbieter zu verwenden.",
       "hint": "{{count}} Sitzungen von {{previous}} wechseln nicht zum neuen Anbieter. Aktivieren Sie „Einheitlicher Codex-Sitzungsverlauf“ in den Einstellungen, damit sie mitwechseln",
       "officialBucket": "dem offiziellen Abonnement",
       "thirdPartyBucket": "Drittanbietern",

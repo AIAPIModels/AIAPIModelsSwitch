@@ -5,11 +5,13 @@ import {
   showCodexUnifyMigrationFinished,
 } from "@/utils/codexHistorySplitHint";
 
+const infoMock = vi.fn();
 const warningMock = vi.fn();
 const successMock = vi.fn();
 const errorMock = vi.fn();
 vi.mock("@/lib/toast", () => ({
   toast: {
+    info: (...args: unknown[]) => infoMock(...args),
     warning: (...args: unknown[]) => warningMock(...args),
     success: (...args: unknown[]) => successMock(...args),
     error: (...args: unknown[]) => errorMock(...args),
@@ -80,10 +82,13 @@ describe("showCodexUnifyMigrationFinished", () => {
     );
   });
 
-  it("stays quiet when nothing was migrated", () => {
+  it("reports completion when no chats need moving", () => {
     showCodexUnifyMigrationFinished(
       { migratedStateRows: 0, migratedJsonlFiles: 0 },
       t,
+    );
+    expect(infoMock).toHaveBeenCalledWith(
+      "notifications.codexHistorySplit.noPending",
     );
     expect(successMock).not.toHaveBeenCalled();
     expect(errorMock).not.toHaveBeenCalled();

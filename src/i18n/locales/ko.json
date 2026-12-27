@@ -398,6 +398,7 @@
     "proxyOfficialWarning": "현재 선택한 공급자({{name}})는 공식 공급자입니다. 로컬 라우팅을 사용하기 전에 타사 공급자로 전환하는 것을 고려하세요.",
     "proxyLoopbackHijacked": "{{app}}에서 로컬 라우팅 주소 {{origin}}으로 보내는 요청이 시스템 프록시를 거치게 되어 {{app}}에서 502 오류가 발생합니다. 프록시 도구에서 루프백 주소에 직접 연결하도록 설정하세요(예: Clash 규칙 맨 위에 IP-CIDR,127.0.0.0/8,DIRECT,no-resolve 추가). 설정을 변경한 후 {{app}}을 완전히 종료하고 다시 실행하세요.",
     "codexHistorySplit": {
+      "noPending": "이전할 대화가 없습니다. 선택한 공급자를 사용하려면 Codex를 다시 시작하세요.",
       "hint": "{{previous}}의 기존 세션 {{count}}개는 새 공급자로 전환되지 않습니다. 함께 전환하려면 설정에서 ‘Codex 세션 기록 통합’을 켜세요",
       "officialBucket": "공식 구독",
       "thirdPartyBucket": "타사 공급자",

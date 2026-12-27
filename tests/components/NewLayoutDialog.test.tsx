@@ -79,7 +79,7 @@ describe("NewLayoutDialog", () => {
     );
     await waitFor(() =>
       expect(mocks.openExternal).toHaveBeenCalledWith(
-        "https://github.com/AIAPIModels/AIAPIModelsSwitch/releases/tag/v4.0.62-aim.13",
+        "https://github.com/AIAPIModels/AIAPIModelsSwitch/releases/tag/v4.0.62-aim.14",
       ),
     );
     await waitFor(() =>

@@ -13,6 +13,7 @@ import { http, HttpResponse } from "msw";
 import {
   deleteProvider,
   getCurrentProviderId,
+  getSettings,
   getProviders,
   resetProviderState,
   setCurrentProviderId,
@@ -50,6 +51,7 @@ vi.mock("@tauri-apps/api/window", () => ({
 
 vi.mock("sonner", () => ({
   toast: {
+    info: vi.fn(),
     success: (...args: unknown[]) => toastSuccessMock(...args),
     error: (...args: unknown[]) => toastErrorMock(...args),
   },
@@ -244,6 +246,43 @@ describe("App integration with MSW", () => {
       await screen.findByText(/登录 AIAPIModels|AIAPIModels sign in/),
     ).toBeTruthy();
   });
+
+  it.each(["codex-official", "aiapimodels-desktop"])(
+    "enables old Codex chats on %s only after local backup confirmation",
+    async (selected) => {
+      const id = "aiapimodels-desktop";
+      setProviders("codex", {
+        [id]: { id, name: "AIAPIModels", settingsConfig: {} },
+        "codex-official": {
+          id: "codex-official",
+          name: "OpenAI",
+          settingsConfig: {},
+        },
+      });
+      setCurrentProviderId("codex", selected);
+      const { default: App } = await import("@/App");
+      renderApp(App);
+      await screen.findByLabelText(/AIAPIModels (账户|account)/);
+      fireEvent.click(sidebarApp("Codex"));
+      const label = /让旧会话跟随切换|Switch existing chats/;
+      fireEvent.click(await screen.findByText(label));
+      expect(await screen.findByTestId("confirm-message")).toHaveTextContent(
+        /OpenAI.*AIAPIModels/,
+      );
+      const button = screen.getByText("confirm-delete");
+      expect(getSettings().unifyCodexMigrateExisting).not.toBe(true);
+      fireEvent.click(button);
+      await waitFor(() =>
+        expect(getSettings()).toMatchObject({
+          unifyCodexSessionHistory: true,
+          unifyCodexMigrateExisting: true,
+          newLayoutNoticeConfirmed: true,
+        }),
+      );
+      await waitFor(() => expect(screen.queryByText(label)).toBeNull());
+      expect(getCurrentProviderId("codex")).toBe(selected);
+    },
+  );
 
   it("restores the AIAPIModels avatar across tools after sign in", async () => {
     const id = "aiapimodels-desktop";
